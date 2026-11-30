@@ -44,6 +44,7 @@ const ok = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); cons
   const { Client } = require('pg'); const db = new Client({ connectionString: process.env.DATABASE_URL ?? 'postgres://nashr:nashr@localhost:5432/nashr' })
   await db.connect(); await db.query(`update companies set provider_account = null, payouts_enabled = false where name = 'Skyline FM'`); await db.end()
   await twoStepViaApi(sellerCtx.request, BASE)
+  await sellerCtx.addInitScript(() => { try { localStorage.setItem('nashr:tour:off', '1') } catch {} }) // the welcome tour is checked in tour-journey
   const sp = await sellerCtx.newPage(); sp.on('pageerror', e => errors.push(e.message))
   await sp.goto(BASE + '/profile'); await sp.click('button:has-text("Connect payout account")')
   await sp.waitForURL(/\/profile/); await sp.waitForSelector('main .ok')
