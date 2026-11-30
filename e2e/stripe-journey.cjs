@@ -48,6 +48,7 @@ const ok = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); cons
   const sp = await sellerCtx.newPage(); sp.on('pageerror', e => errors.push(e.message))
   await sp.goto(BASE + '/profile'); await sp.click('button:has-text("Connect payout account")')
   await sp.waitForURL(/\/profile/); await sp.waitForSelector('main .ok')
+  await sp.waitForFunction(() => /verified/i.test(document.querySelector('main .ok')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {}) // the check-back finishes a moment after the return
   ok(/verified/i.test(await sp.textContent('main .ok')), 'payout onboarding on Stripe\'s pages, back verified: ' + await sp.textContent('main .ok'))
   ok(/Verified/.test(await sp.textContent('main')), 'the profile shows the payout account as verified')
   out && await sp.screenshot({ path: out + '/stripe-payouts.png' })
