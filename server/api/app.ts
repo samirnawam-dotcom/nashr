@@ -35,6 +35,9 @@ import { liveRoute } from './routes-live.js'
 import { DiskStorage, type Storage } from '../files/storage.js'
 import { type StripeConfig, stripeWebhook } from './routes-stripe.js'
 import { dashboardRoutes } from './routes-dashboards.js'
+import { bearerSession, oauthEndpoints, oauthRoutes } from '../mcp/oauth.js'
+import { INTERNAL, MCP_HEADER, MCP_TOKEN, mcpEndpoint } from '../mcp/mcp.js'
+import { ALLOWED_CALLS } from '../mcp/tools.js'
 
 export type Ctx = { db: pg.PoolClient; at: Date; me: Session & { actAs: { companyId: string; role: string } }; provider: PaymentProvider }
 type Role = 'buyer' | 'seller' | 'admin' | 'founder' | 'guest' // 'guest': also readable without signing in (me is null)
@@ -93,6 +96,8 @@ export function buildApp(deps: { provider: PaymentProvider; clock?: () => Date; 
   // writes; HTML forms cannot send JSON. So: a foreign Origin is refused, and every write except an upload must be JSON (or empty).
   app.addHook('onRequest', async (req, reply) => {
     if (req.method === 'GET' || req.method === 'HEAD') return
+    // AI apps (MCP and its OAuth) never use cookies: they prove themselves with PKCE and bearer tokens, from any origin
+    if (/^\/(mcp|oauth\/(token|register|revoke))(\?|$)/.test(req.url) || req.method === 'OPTIONS') return
     const origin = req.headers.origin
     const allowed = process.env.APP_ORIGIN?.split(',').map(o => o.trim()) // set it when the web app is served from another host
     if (origin && (allowed ? !allowed.includes(origin) : (() => { try { return new URL(origin).host !== req.headers.host } catch { return true } })()))
@@ -141,14 +146,24 @@ export function buildApp(deps: { provider: PaymentProvider; clock?: () => Date; 
   const TERMS_FREE = new Set(['/api/me/accept-terms', '/api/auth/logout'])
   // Steps only the account holder may take, even when Nashr is signed in as them: their password and email choices, paying by card, bank details.
   const OWN_STEPS = new Set(['PUT /api/me/password', 'PUT /api/me/account', 'POST /api/deals/:id/pay', 'POST /api/seller/payouts/connect',
-    'POST /api/me/two-step/start', 'POST /api/me/two-step/confirm', 'POST /api/me/two-step/off', 'POST /api/me/accept-terms'])
+    'POST /api/me/two-step/start', 'POST /api/me/two-step/confirm', 'POST /api/me/two-step/off', 'POST /api/me/accept-terms',
+    'POST /api/oauth/decide', 'POST /api/me/ai-apps/:id/disconnect'])
+  // AI apps (Nashr's MCP connector): only the calls its tools make; changes only with the 'act' scope (the planner only reads)
+  const AI_READ_POSTS = new Set(['POST /api/athena/plan'])
 
   /** Every route goes through here: authentication, role check, read-only enforcement while viewing as, one transaction. */
   function route(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, roles: Role[] | 'public', handler: Handler, schema?: object) {
     app.route({ method, url, schema: schema ? { body: schema } : undefined, handler: async (req, reply) => {
       const at = clock()
       if (roles === 'public') return tx(db => handler({ db, at, me: null as any, provider: deps.provider }, req as Req, reply))
-      const s = await session(pool, cookie(req), at)
+      const ai = req.headers[MCP_HEADER] === INTERNAL // a tool call from Nashr's own MCP server, in this process
+      const s = ai ? await bearerSession(pool, String(req.headers[MCP_TOKEN] ?? ''), at) : await session(pool, cookie(req), at)
+      if (ai) {
+        const key = `${method} ${url.replace(/\/:\w+/g, '/:id')}`
+        if (!s) return reply.code(401).send({ error: 'This connection has ended. Connect Nashr again.' })
+        if (!ALLOWED_CALLS.has(key)) return reply.code(403).send({ error: 'AI apps cannot do this. Do it in Nashr.' })
+        if (method !== 'GET' && !AI_READ_POSTS.has(key) && !(s as any).scope.split(' ').includes('act')) return reply.code(403).send({ error: 'This connection may only look, not change things.' })
+      }
       if (!s) {
         if (roles.includes('guest') && method === 'GET' && !prelaunch()) return tx(db => handler({ db, at, me: null as any, provider: deps.provider }, req as Req, reply))
         return reply.code(401).send({ error: 'Please sign in.' })
@@ -203,6 +218,9 @@ export function buildApp(deps: { provider: PaymentProvider; clock?: () => Date; 
   teamRoutes(route)
   mailRoutes(route)
   pushRoutes(route)
+  oauthRoutes(route)
+  oauthEndpoints(app, clock)
+  mcpEndpoint(app, clock)
   healthRoute(app, { provider: deps.provider, clock })
   liveRoute(app, clock)
   stripeWebhook(app, { provider: deps.provider, stripe: deps.stripe, clock })

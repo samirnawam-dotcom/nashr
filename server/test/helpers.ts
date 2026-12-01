@@ -9,7 +9,7 @@ export const briefFor = (companyId: string) => ({ ...BRIEF, draftFileKey: `files
 
 export async function reset() {
   await afterCommitSettled() // the last test's phone alerts finish before the tables are wiped
-  await pool.query(`truncate rate_limits, saved_outlets, staff_alerts, ops_runs, reminders, waitlist, files, quote_requests, campaign_lines, campaign_items, campaigns, sessions, invites, users, access_requests, notifications, documents, document_series, creatives, proofs, issues, prerun_checks, money_ops, ledger_entries, deal_events, deals, bids, slots, placements, outlets, companies, provider_events restart identity cascade`)
+  await pool.query(`truncate oauth_codes, oauth_grants, oauth_clients, rate_limits, saved_outlets, staff_alerts, ops_runs, reminders, waitlist, files, quote_requests, campaign_lines, campaign_items, campaigns, sessions, invites, users, access_requests, notifications, documents, document_series, creatives, proofs, issues, prerun_checks, money_ops, ledger_entries, deal_events, deals, bids, slots, placements, outlets, companies, provider_events restart identity cascade`)
   await pool.query(`delete from settings where valid_from > '2000-01-01'`)
   // test data only: each company created in a test owns a placeholder creative whose id is the company's, for briefFor()
   await pool.query(`create or replace function test_creative() returns trigger language plpgsql as $$ begin

@@ -8,6 +8,12 @@ import { AR } from './i18n-ar.js'
  * In a key, {} stands for a value the server fills in; the Arabic says where each one goes as {1}, {2}…
  */
 export const SERVER_AR: Record<string, string> = {
+  "This connection has ended. Connect Nashr again.": "انتهى هذا الربط. اربط نشر من جديد.",
+  "AI apps cannot do this. Do it in Nashr.": "لا يمكن لتطبيقات الذكاء الاصطناعي القيام بذلك. قم به داخل نشر.",
+  "This connection may only look, not change things.": "هذا الربط للاطلاع فقط، ولا يمكنه إجراء تغييرات.",
+  "This app is not registered with Nashr, or its return address does not match. Start again from the app.": "هذا التطبيق غير مسجّل لدى نشر، أو عنوان العودة غير مطابق. ابدأ من جديد من التطبيق.",
+  "This app is not registered with Nashr, or its return address does not match.": "هذا التطبيق غير مسجّل لدى نشر، أو عنوان العودة غير مطابق.",
+  "The app did not send a PKCE challenge. Start again from the app.": "لم يرسل التطبيق رمز التحقق PKCE. ابدأ من جديد من التطبيق.",
   'This replacement is no longer on sale. Open Athena again for another.': 'لم يعد هذا البديل معروضًا للبيع. افتح أثينا مرة أخرى لبديل آخر.',
   "Enter a valid email.": "أدخل بريدًا إلكترونيًا صحيحًا.",
   "Enter a valid phone number.": "أدخل رقم هاتف صحيحًا.",

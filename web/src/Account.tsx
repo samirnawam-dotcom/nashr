@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { AiApps } from './Connect'
 import { PushAlerts } from './PushAlerts'
 import { api } from './api'
 import { AuthShell } from './Login'
@@ -156,5 +157,6 @@ export function MyAccountPage() {
         <span className="switch-track" aria-hidden><span /></span><span><b>{label}</b><span className="small muted" style={{ display: 'block' }}>{help}</span></span></label>)}
     </section>
     <PushAlerts />
+    <AiApps />
   </main>
 }

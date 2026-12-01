@@ -8,6 +8,7 @@ export default defineConfig({
   root: 'web',
   plugins: [react()],
   // keep the browser's Host header, as production does (web and API on one origin): the API refuses writes from other origins
-  server: { port: 5173, proxy: { '/api': { target: 'http://localhost:3000', changeOrigin: false } } },
+  server: { port: 5173, proxy: Object.fromEntries(['/api', '/mcp', '/oauth', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource', '/.well-known/openid-configuration']
+    .map(p => [p, { target: 'http://localhost:3000', changeOrigin: false }])) },
   build: { outDir: '../dist/web', emptyOutDir: true },
 })
