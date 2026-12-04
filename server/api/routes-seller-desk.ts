@@ -34,10 +34,10 @@ async function inbox(db: pg.PoolClient, me: string, at: Date) {
   const cols = `d.id deal_id, d.ref, s.id slot_id, s.label, s.starts_at, o.channel, brand_name(o) outlet, b.name buyer, d.amount, coalesce(d.amount < s.reserve_price, false) below_reserve, d.counter_amount`
   const rows = [
     ...(await q(`select 'decide' as type, ${cols}, d.next_deadline_at due, d.kind ${base} and d.status = 'awaiting_seller' and $2::timestamptz is not null`)),
-    ...(await q(`select 'choose' as type, null deal_id, null ref, s.id slot_id, s.label, s.starts_at, o.channel, brand_name(o) outlet, null buyer, s.top_amount amount, false below_reserve, s.choice_deadline_at due, null kind
+    ...(await q(`select 'choose' as type, null as deal_id, null as ref, s.id slot_id, s.label, s.starts_at, o.channel, brand_name(o) outlet, null buyer, s.top_amount amount, false below_reserve, s.choice_deadline_at due, null kind
                  from slots s join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
                  where o.company_id = $1 and s.status = 'awaiting_choice' and s.choice_deadline_at > $2`)),
-    ...(await q(`select 'interest' as type, null deal_id, null ref, s.id slot_id, s.label, s.starts_at, o.channel, brand_name(o) outlet,
+    ...(await q(`select 'interest' as type, null as deal_id, null as ref, s.id slot_id, s.label, s.starts_at, o.channel, brand_name(o) outlet,
                  (select case when count(*) = 1 then max(c.name) end from bids b join companies c on c.id = b.buyer_id
                    where b.slot_id = s.id and b.kind = 'interest' and b.status = 'active') buyer,
                  (select count(*)::int from bids b where b.slot_id = s.id and b.kind = 'interest' and b.status = 'active') interested,

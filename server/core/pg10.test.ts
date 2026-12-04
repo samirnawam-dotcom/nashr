@@ -11,7 +11,10 @@ const SAFE = new Set(['desc', 'asc', 'end', 'from', 'in', 'where', 'offset', 'li
   'union', 'except', 'intersect', 'order', 'group', 'having', 'window', 'on', 'using', 'returning', 'for', 'into', 'values', 'set', 'when', 'as', 'filter',
   'over', 'within', 'collate', 'escape', 'isnull', 'notnull', 'overlaps', 'at', 'join', 'left', 'right', 'full', 'inner', 'cross', 'natural', 'lateral', 'fetch'])
 const BEFORE_OK = new Set(['select', 'distinct', 'nulls', 'by', 'and', 'or', 'not', 'is', 'then', 'else', 'when', 'as', 'on', 'in', 'where',
-  'returning', 'set', 'order', 'group', 'case', 'into', 'join', 'from', 'with', 'null'])
+  'returning', 'set', 'order', 'group', 'case', 'into', 'join', 'from', 'with'])
+
+// null, true and false are values, so a keyword after them is a column label (`null ref` needs `null as ref` on PostgreSQL 10)
+const VALUES = new Set(['null', 'true', 'false'])
 
 test('SQL runs on PostgreSQL 10 (cPanel)', async () => {
   const kw = new Set((await pool.query(`select word from pg_get_keywords()`)).rows.map(r => r.word as string))
@@ -26,7 +29,7 @@ test('SQL runs on PostgreSQL 10 (cPanel)', async () => {
         const [, prev, w] = a
         if (!kw.has(w) || SAFE.has(w) || prev.endsWith(',')) continue
         const pw = prev.replace(/.*[\s(,]/, '').toLowerCase()
-        if (BEFORE_OK.has(pw) || (kw.has(pw) && !prev.endsWith(')') && pw !== 'end')) continue
+        if (BEFORE_OK.has(pw) || (kw.has(pw) && !prev.endsWith(')') && pw !== 'end' && !VALUES.has(pw))) continue
         if (pw === '=' || pw === '%\')' || /^\$\d+::date\)$/.test(pw) || ['and', 'or', 'select', 'set'].includes(w)) continue
         bad.push(`${f}: "${prev.slice(-30)} ${w}" needs "as ${w}"`)
       }
