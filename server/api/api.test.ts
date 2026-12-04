@@ -1988,6 +1988,62 @@ test('a product made before the product form is completed from what it already s
     description: 'A 30-second spot.', specs: 'MP3, 30 seconds', buyNowPrice: 900000, reservePrice: 300000, days: it.days })
 })
 
+test("podcast ad slots and copying a product's details (owner's fixes, 4 Dec)", async () => {
+  const p = (await call(sellerX, 'POST', '/api/seller/products', { name: 'Majlis Media', description: 'Podcasts from Dubai.' })).json().id
+  // the podcast once: release days and format; its own ad length is optional now (a guest appearance is not an ad)
+  const pod = { channel: 'podcast', name: 'The Majlis Podcast', description: 'Founders talk business.', language: 'english', audience: 'Founders and investors', markets: ['UAE'],
+    reach: 40000, reachUnit: 'listeners', sectors: ['Banking'], blocked: [], defaultPrice: AED(1_500), creativeDays: 2, closeDays: 5, specType: 'MP3', details: { days: [1, 4], format: 'host_read' } }
+  const m = (await call(sellerX, 'POST', `/api/seller/products/${p}/media`, pod)).json().id
+  expect(m).toBeTruthy()
+  const media = async () => (await call(sellerX, 'GET', '/api/seller/products')).json().find((x: any) => x.id === p).media.find((x: any) => x.id === m)
+  expect((await media()).sellable).toMatchObject([{ kind: 'main', defaultPrice: AED(1_500) }]) // no ad slots: sold as one item at its own price
+
+  // + Add ad slot: name, ad type, ad length and price, all required
+  const slot = (b: object) => call(sellerX, 'POST', `/api/seller/media/${m}/programmes`, b)
+  expect((await slot({ name: ' ', defaultPrice: AED(2_500), details: { adType: 'Host read', adLength: '30 seconds' } })).json().error).toBe('Add the ad slot name.')
+  expect((await slot({ name: 'Pre-roll', details: { adType: 'Host read', adLength: '30 seconds' } })).json().error).toBe('Add the ad slot price.')
+  expect((await slot({ name: 'Pre-roll', defaultPrice: AED(2_500), details: { adType: 'Host read', adLength: '' } })).json().error).toBeTruthy()
+  const pre = (await slot({ name: 'Pre-roll', defaultPrice: AED(2_500), details: { adType: 'Host read', adLength: '30 seconds' } })).json().id
+  const mid = (await slot({ name: 'Mid-roll', defaultPrice: AED(4_000), details: { adType: 'Piece to camera', adLength: '60 seconds' } })).json().id
+  let s = (await media()).sellable
+  expect(s.map((x: any) => x.kind)).toEqual(['programme', 'programme']) // the ad slots take over from the podcast's own item
+  expect(s.find((x: any) => x.id === mid)).toMatchObject({ name: 'Mid-roll', days: [1, 4], defaultPrice: AED(4_000), details: { adType: 'Piece to camera', adLength: '60 seconds' } })
+  // the slots air on the podcast's release days, and follow them when they change
+  expect((await call(sellerX, 'PUT', `/api/seller/media/${m}`, { ...pod, details: { ...pod.details, days: [2, 5] } })).statusCode).toBe(200)
+  expect((await media()).sellable.every((x: any) => x.days.join() === '2,5')).toBe(true)
+
+  // the buyer sees the podcast once, "From" its cheapest slot; then an episode date, then the slot
+  for (const [id, price] of [[pre, AED(2_500)], [mid, AED(4_000)]] as const)
+    expect((await call(sellerX, 'POST', '/api/seller/listings', { placementId: id, from: '2026-11-09', length: 'weeks', weeks: 1, saleType: 'fixed', startingPrice: price })).statusCode).toBe(200)
+  const cards = (await call(buyerA, 'GET', '/api/directory/products?ch=podcast&dateFrom=2026-11-09&dateTo=2026-11-15')).json().items.filter((x: any) => x.outletId === m)
+  expect(cards).toHaveLength(1)
+  expect(cards[0]).toMatchObject({ adSlots: 2, price: AED(2_500), title: 'Majlis Media · The Majlis Podcast', product: null })
+  const lines = (await call(buyerA, 'GET', `/api/directory/products/${cards[0].placementId}/dates?adSlots=1`)).json()
+  expect(lines).toHaveLength(4) // Tue 10 and Fri 13, two slots each
+  expect(lines.map((l: any) => l.slotName).sort()).toEqual(['Mid-roll', 'Mid-roll', 'Pre-roll', 'Pre-roll'])
+  expect(lines.find((l: any) => l.slotName === 'Pre-roll')).toMatchObject({ adType: 'Host read', adLength: '30 seconds', price: AED(2_500) })
+
+  // Copy details from: a new podcast with this one's cover and ad slots; nothing stays linked, and no dates come with it
+  await pool.query(`update outlets set cover_key = 'files/cover-majlis' where id = $1`, [m])
+  const copy = (await call(sellerX, 'POST', `/api/seller/products/${p}/media`, { ...pod, name: 'The Majlis Podcast: Guests', copyFrom: { from: m, cover: true, adSlots: true } })).json().id
+  const all = (await call(sellerX, 'GET', '/api/seller/products')).json().find((x: any) => x.id === p).media
+  const c = all.find((x: any) => x.id === copy)
+  expect(c.coverUrl).toBeTruthy()
+  expect(c.sellable.map((x: any) => [x.name, x.defaultPrice, x.details.adType, x.openSlots]).sort()).toEqual([['Mid-roll', AED(4_000), 'Piece to camera', 0], ['Pre-roll', AED(2_500), 'Host read', 0]])
+  // another company's product cannot be copied from
+  expect((await call(sellerY, 'POST', `/api/seller/products/${(await call(sellerY, 'POST', '/api/seller/products', { name: 'Gulf', description: 'Radio.' })).json().id}/media`,
+    { ...pod, name: 'Copycat', copyFrom: { from: m, adSlots: true } })).json().error).toMatch('not found')
+
+  // Delete an ad slot: its unbid dates come off sale; with no slots left the podcast is sold as one item again
+  expect((await call(sellerX, 'POST', `/api/seller/programmes/${mid}/delete`, {})).statusCode).toBe(200)
+  expect((await pool.query(`select count(*)::int n from slots where placement_id = $1 and status = 'open'`, [mid])).rows[0].n).toBe(0)
+  expect((await call(sellerY, 'POST', `/api/seller/programmes/${pre}/delete`, {})).json().error).toMatch('not found')
+  expect((await call(sellerX, 'POST', `/api/seller/programmes/${pre}/delete`, {})).statusCode).toBe(200)
+  s = (await media()).sellable
+  expect(s).toMatchObject([{ kind: 'main', defaultPrice: AED(1_500) }])
+  expect(all.find((x: any) => x.id === copy).sellable).toHaveLength(2) // the copy kept its own slots
+})
+
 test("products by the owner's rules: product, media types with their own fields, programmes, and listing for dates with how it is sold", async () => {
   const p = (await call(sellerX, 'POST', '/api/seller/products', { name: 'Skyline Media', description: 'Radio and digital in Dubai.' })).json().id
   const radio = { channel: 'radio', name: 'Skyline FM 92.4', description: 'Drive-time radio.', language: 'bilingual', audience: 'Commuters 25-45', markets: ['UAE', 'Oman'],

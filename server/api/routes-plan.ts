@@ -140,7 +140,7 @@ export function planRoutes(route: RouteFn) {
     // Athena (rules only): rank by fit to what the buyer asked (who to reach, language, time of day, their words, reach for the price)
     const athena = r.rank === 'athena', words = (v?: string) => (v ?? '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean).slice(0, 20)
     const ask = { audiences: words(r.aaud), languages: words(r.alang), dayparts: words(r.adp), words: words(r.awords), sectors: q.sectors ?? [] }
-    const rows = (await db.query(`select p.id placement_id, p.kind, p.name placement, p.sale_type, p.buy_now_price placement_buy_now, o.id outlet_id, o.product_id, o.channel,
+    const rows = (await db.query(`select p.id placement_id, p.kind, p.name placement, o.name as media_name, p.sale_type, p.buy_now_price placement_buy_now, o.id outlet_id, o.product_id, o.channel,
         p.audiences p_aud, o.audiences o_aud, o.audience aud_text, concat_ws(' ', p.description, o.description, pr.description) about, coalesce(p.language, o.language) lang,
         o.sectors, p.starts_at_local::text starts_local,
         o.channel_other, o.reach, o.reach_unit, o.logo_key, o.logo_url, pr.logo_key brand_logo_key, brand_name(o) brand, coalesce(o.product_id, o.id) brand_key,
@@ -190,10 +190,25 @@ export function planRoutes(route: RouteFn) {
       if (buyer && !(await db.query(`select 1 from audit_log where action = 'athena.asked' and entity_id = $1 limit 1`, [buyer])).rowCount)
         await audit(db, `user:${me!.userId}`, 'athena.asked', 'company', buyer, null, at)
     }
+    // A podcast with ad slots shows once (owner's fixes, 4 Dec): its slots on this page become one card, "From" the cheapest
+    const cards: any[] = [], podcasts = new Map<string, any>()
+    for (const x of rows as any[]) {
+      if (x.channel !== 'podcast' || x.kind !== 'programme') { cards.push(x); continue }
+      const g = podcasts.get(x.outlet_id)
+      if (!g) { const c = { ...x, kind: 'ad_slots', ad_slots: 1, title: `${x.brand} · ${x.media_name}` }; podcasts.set(x.outlet_id, c); cards.push(c); continue }
+      const min = (a: any, b: any) => a == null ? b : b == null ? a : (new Date(a) < new Date(b) ? a : b)
+      g.ad_slots++; g.on_sale += x.on_sale
+      if (Number(x.from_price) < Number(g.from_price)) g.from_price = x.from_price
+      g.buy_now = g.buy_now == null ? x.buy_now : x.buy_now == null ? g.buy_now : Math.min(Number(g.buy_now), Number(x.buy_now))
+      g.next_at = min(g.next_at, x.next_at); g.next_closes = min(g.next_closes, x.next_closes)
+      if (x.sale_types > 1 || x.one_sale_type !== g.one_sale_type) g.sale_types = 2
+    }
+    const merged = rows.length - cards.length
     const brands = (await db.query(`select distinct coalesce(o.product_id, o.id) k ${w.from} where ${cond} and not p.archived`, w.params.slice(0, condParams))).rows.map((x: any) => x.k)
     const slug = (n: string, k: string) => n.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || k
-    return { total: rows[0]?.total ?? 0, brands, items: rows.map((x: any) => ({
-      placementId: x.placement_id, title: x.title, product: x.kind === 'main' ? null : x.placement, brand: x.brand, brandKey: x.brand_key, slug: slug(x.brand, x.brand_key),
+    return { total: Math.max(0, (rows[0]?.total ?? 0) - merged), brands, items: cards.map((x: any) => ({
+      placementId: x.placement_id, title: x.title, product: x.kind === 'main' || x.kind === 'ad_slots' ? null : x.placement,
+      adSlots: x.kind === 'ad_slots' ? x.ad_slots : 0, outletId: x.outlet_id, brand: x.brand, brandKey: x.brand_key, slug: slug(x.brand, x.brand_key),
       logoUrl: brandLogoUrl(x.product_id, x.brand_logo_key) ?? logoUrl({ id: x.outlet_id, logo_key: x.logo_key }) ?? x.logo_url ?? null,
       channel: x.channel, channelOther: x.channel_other, sectors: x.sectors ?? [],
       // the sale type of what is on sale (a programme sells one way; if its listings differ, the placement's own)
@@ -207,11 +222,17 @@ export function planRoutes(route: RouteFn) {
   route('GET', '/api/directory/products/:placement/dates', [...BUYER, 'admin', 'guest'], async ({ db, at, me }, req) => {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(req.params.placement)) throw new NotFound()
     const buyer = me?.role === 'buyer' ? me.actAs.companyId : null
-    const q = { ...parseQuery({}, buyer, at.toISOString(), new Date(at.getTime() + 90 * 86_400_000).toISOString()), open: true, placement: req.params.placement }
+    // a podcast's ad slots (?adSlots=1): every slot of that podcast, so the buyer picks an episode date, then the slot
+    const pod = (req.query as any).adSlots === '1' ? (await db.query(`select p.outlet_id from placements p join outlets o on o.id = p.outlet_id
+        where p.id = $1 and p.kind = 'programme' and o.channel = 'podcast'`, [req.params.placement])).rows[0] : null
+    const q = { ...parseQuery({}, buyer, at.toISOString(), new Date(at.getTime() + 90 * 86_400_000).toISOString()), open: true,
+      ...(pod ? { outlet: pod.outlet_id } : { placement: req.params.placement }) }
     q.to = new Date(at.getTime() + 90 * 86_400_000).toISOString()
     const w = where(q, at)
-    return (await db.query(`select s.id, s.label, s.kind, s.sale_type, s.starts_at, s.ends_at, s.closes_at, coalesce(s.top_amount, s.starting_price) price, s.buy_now_price,
-        o.channel ${w.from} ${w.where} order by s.starts_at, s.id limit 120`, w.params)).rows.map((x: any) => ({
+    return (await db.query(`select s.id, s.label, s.kind, s.sale_type, s.starts_at, s.ends_at, s.closes_at, coalesce(s.top_amount, s.starting_price) as price, s.buy_now_price,
+        o.channel, p.name as slot_name, coalesce(p.details->>'adType', p.format) as ad_type, p.details->>'adLength' as ad_length
+        ${w.from} ${w.where}${pod ? ` and p.kind = 'programme' and p.outlet_id = ${w.add(pod.outlet_id)}` : ''} order by s.starts_at, p.name, s.id limit 300`, w.params)).rows.map((x: any) => ({
+      ...(pod ? { slotName: x.slot_name, adType: x.ad_type, adLength: x.ad_length } : {}),
       id: x.id, label: x.label, kind: x.kind, saleType: x.sale_type, startsAt: x.starts_at, endsAt: x.ends_at, closesAt: x.closes_at, price: x.price, buyNowPrice: x.buy_now_price,
       // times matter for radio and TV only
       timed: x.channel === 'radio' || x.channel === 'tv' }))

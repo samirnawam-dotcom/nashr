@@ -19,7 +19,10 @@ const BASE = process.env.E2E_BASE ?? 'http://localhost:5173'
   await p.keyboard.press('Escape')
   // Athena (rules only): a sentence becomes the Directory's filters, results best fit first with one line on why
   await p.goto(BASE + '/directory'); await p.waitForSelector('.ask-bar input')
-  await p.fill('.ask-bar input', 'Radio for a fintech launch in the first week of December, about AED 20,000, business people'); await p.keyboard.press('Enter')
+  // dates a few days ahead ("8-14 Dec"), so the journey keeps working as the calendar moves on
+  const when = (() => { const a = new Date(Date.now() + 5 * 86_400_000), b = new Date(Math.min(a.getTime() + 6 * 86_400_000, Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 0)))
+    return `${a.getUTCDate()}-${b.getUTCDate()} ${a.toLocaleString('en', { month: 'short', timeZone: 'UTC' })}` })()
+  await p.fill('.ask-bar input', `Radio for a fintech launch ${when}, about AED 20,000, business people`); await p.keyboard.press('Enter')
   await p.waitForSelector('.athena-line'); await p.waitForSelector('.pc-why')
   console.log('athena search:', (await p.locator('.fchip').allTextContents()).join(' | '), '→', (await p.locator('.pc-why').first().textContent()).trim())
   out && await p.screenshot({ path: out + '/6c-athena.png' })

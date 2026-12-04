@@ -26,7 +26,7 @@ const TABS: [string, string][] = [['details', 'Details'], ['audience', 'Audience
 
 /** A product's summary, made only from what the publisher filled in on its form: details, audience, sectors, requirements. */
 export function ProductSummary({ m, buyer }: { m: SummaryProduct; buyer?: boolean }) {
-  const [tab, setTab] = useState('details'), d = m.details ?? {}, byProgramme = HAS_PROGRAMMES.includes(m.channel) && (!!m.details?.programmes || m.sellable.some(s => s.kind === 'programme'))
+  const [tab, setTab] = useState('details'), d = m.details ?? {}, byProgramme = HAS_PROGRAMMES.includes(m.channel) && (m.channel === 'podcast' ? m.sellable.some(s => s.kind === 'programme') : !!m.details?.programmes || m.sellable.some(s => s.kind === 'programme'))
   const main = m.sellable.find(s => s.kind === 'main'), timed = ['radio', 'tv'].includes(m.channel)
   const fields = byProgramme ? [] : TYPE_FIELDS[m.channel] ?? []
   const value = (f: Field): string => f.kind === 'days' ? (d.days?.length ? daysText(d.days) : '') : f.kind === 'airtime' ? (timed && d.airStart ? `${d.airStart}–${d.airEnd ?? ''}` : '')
@@ -37,7 +37,7 @@ export function ProductSummary({ m, buyer }: { m: SummaryProduct; buyer?: boolea
     {tab === 'details' && <dl className="pr-facts">
       <Fact k={t('Media type')} v={mediaName(m)} />
       {fields.map(f => <Fact key={f.key} k={f.kind === 'airtime' ? t('Airtime') : f.kind === 'breaks' ? t('Breaks') : t(f.label)} v={value(f)} />)}
-      {byProgramme && <Fact k={t('Sold by')} v={t(m.sellable.length === 1 ? '1 programme' : '{n} programmes', { n: m.sellable.length })} />}
+      {byProgramme && <Fact k={t('Sold by')} v={m.channel === 'podcast' ? t(m.sellable.length === 1 ? '1 ad slot' : '{n} ad slots', { n: m.sellable.length }) : t(m.sellable.length === 1 ? '1 programme' : '{n} programmes', { n: m.sellable.length })} />}
       {!byProgramme && !fields.some(f => f.kind === 'days') && main?.days?.length ? <Fact k={t('Days')} v={daysText(main.days)} /> : null}
       <Fact k={t('Language')} v={m.language ? t(label(LANGUAGES, m.language)) : ''} />
       <Fact k={t('Name in Arabic')} v={m.nameAr} />

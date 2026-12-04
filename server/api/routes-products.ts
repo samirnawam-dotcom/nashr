@@ -1,5 +1,5 @@
 import { NotFound, type RouteFn } from './app.js'
-import { archiveProduct, bulkSlots, ensureProducts, listIt, repeatWeek, saveMedia, saveProduct, saveProgramme } from '../catalog/products.js'
+import { archiveProduct, archiveProgramme, bulkSlots, copyExtras, ensureProducts, listIt, repeatWeek, saveMedia, saveProduct, saveProgramme } from '../catalog/products.js'
 import { MEDIA } from '../shared/media.js'
 import { AUDIENCE_KEYS } from '../shared/audiences.js'
 import { brandLogoUrl } from './routes-covers.js'
@@ -16,7 +16,7 @@ const DETAILS = { type: 'object', additionalProperties: false, properties: {
   programmes: { type: 'boolean' }, days: { type: 'array', uniqueItems: true, maxItems: 7, items: { type: 'integer', minimum: 1, maximum: 7 } },
   airStart: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }, airEnd: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' },
   breaks: { type: 'array', maxItems: 24, items: { type: 'object', additionalProperties: false, required: ['at'], properties: { at: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }, label: text(40) } } },
-  format: text(60), adLength: text(40), frequency: text(60), section: text(60), size: text(40), runs: text(40), platform: text(40),
+  format: text(60), adLength: text(40), adType: text(60), frequency: text(60), section: text(60), size: text(40), runs: text(40), platform: text(40),
 } }
 const PRODUCT = { type: 'object', additionalProperties: false, required: ['name', 'description'], properties: { name: text(80), description: text(1000), notes: text(500) } }
 const MEDIA_BODY = { type: 'object', additionalProperties: false,
@@ -25,6 +25,8 @@ const MEDIA_BODY = { type: 'object', additionalProperties: false,
     reach: { type: ['integer', 'null'], minimum: 1, maximum: 1_000_000_000 }, reachUnit: { type: ['string', 'null'], maxLength: 40 }, sectors: strs(30), blocked: strs(30),
     defaultPrice: money, creativeDays: days, closeDays: days, specType: text(60), specDetail: text(120), notes: text(500), details: DETAILS,
     nameAr: text(200), website: text(300),
+    // "Copy details from": the cover image and a podcast's ad slots come across on the server (the rest is already in the form)
+    copyFrom: { type: 'object', additionalProperties: false, required: ['from'], properties: { from: { type: 'string', format: 'uuid' }, cover: { type: 'boolean' }, adSlots: { type: 'boolean' } } },
     audiences: { type: 'array', maxItems: 12, uniqueItems: true, items: { enum: AUDIENCE_KEYS } },
     blockedAdvertisers: { type: 'array', maxItems: 30, uniqueItems: true, items: { type: 'string', minLength: 2, maxLength: 80 } } } }
 const PROGRAMME = { type: 'object', additionalProperties: false, required: ['name', 'details'], properties: {
@@ -59,8 +61,12 @@ export function productRoutes(route: RouteFn) {
   route('PUT', '/api/seller/products/:id', SELLER, async ({ db, at, me }, req) => ({ id: await saveProduct(db, { id: req.params.id, companyId: me.actAs.companyId, ...req.body }, `seller:${me.actAs.companyId}`, at) }), PRODUCT)
   route('POST', '/api/seller/products/:id/delete', SELLER, async ({ db, at, me }, req) => { await archiveProduct(db, req.params.id, me.actAs.companyId, `seller:${me.actAs.companyId}`, at); return { ok: true } })
 
-  route('POST', '/api/seller/products/:id/media', SELLER, async ({ db, at, me }, req) =>
-    ({ id: await saveMedia(db, { productId: req.params.id, companyId: me.actAs.companyId, m: req.body }, `seller:${me.actAs.companyId}`, at) }), MEDIA_BODY)
+  route('POST', '/api/seller/products/:id/media', SELLER, async ({ db, at, me }, req) => {
+    const { copyFrom, ...m } = req.body, actor = `seller:${me.actAs.companyId}`
+    const id = await saveMedia(db, { productId: req.params.id, companyId: me.actAs.companyId, m }, actor, at)
+    if (copyFrom) await copyExtras(db, { to: id, from: copyFrom.from, companyId: me.actAs.companyId, cover: !!copyFrom.cover, adSlots: !!copyFrom.adSlots }, actor, at)
+    return { id }
+  }, MEDIA_BODY)
   route('PUT', '/api/seller/media/:id', SELLER, async ({ db, at, me }, req) => {
     const o = (await db.query(`select product_id from outlets where id = $1 and company_id = $2`, [req.params.id, me.actAs.companyId])).rows[0]
     if (!o) throw new NotFound()
@@ -74,6 +80,9 @@ export function productRoutes(route: RouteFn) {
     if (!p) throw new NotFound()
     return { id: await saveProgramme(db, { id: req.params.id, outletId: p.outlet_id, companyId: me.actAs.companyId, p: req.body }, `seller:${me.actAs.companyId}`, at) }
   }, PROGRAMME)
+
+  route('POST', '/api/seller/programmes/:id/delete', SELLER, async ({ db, at, me }, req) => {
+    await archiveProgramme(db, req.params.id, me.actAs.companyId, `seller:${me.actAs.companyId}`, at); return { ok: true } })
 
   route('POST', '/api/seller/listings', SELLER, async ({ db, at, me }, req) => listIt(db, me.actAs.companyId, req.body, `seller:${me.actAs.companyId}`, at), LISTING)
   route('POST', '/api/seller/listings/repeat', SELLER, async ({ db, at, me }, req) => repeatWeek(db, me.actAs.companyId, req.body.from, req.body.weeks, `seller:${me.actAs.companyId}`, at),

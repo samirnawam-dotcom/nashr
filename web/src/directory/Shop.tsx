@@ -34,7 +34,7 @@ export type ShopFilter = { q: string; channel: string; sale: string[]; min: stri
   reachMin: string; reachMax: string; reachOnly: boolean; dp: string[]; saved: boolean; nashr: boolean; market: 'AE' | 'SA'
   ask: string /* the sentence Athena read; its filters are set in the fields above, its ranking hints come from reading it again */ }
 export type ShopSort = 'popular' | 'price_asc' | 'price_desc' | 'closing' | 'newest' | 'fit'
-export type ProductCard = { placementId: string; title: string; product: string | null; brand: string; brandKey: string; slug: string; logoUrl: string | null
+export type ProductCard = { placementId: string; title: string; product: string | null; adSlots?: number; brand: string; brandKey: string; slug: string; logoUrl: string | null
   channel: string; channelOther: string | null; sectors?: string[]; saleType: string; price: number; buyNowPrice: number | null; onSale: number; nextAt: string; nextClosesAt: string
   reach: number | null; reachUnit: string | null; reachMatch: 'in' | 'close' | 'none' | null; saved: boolean
   why?: { audiences: string[]; sectors: string[]; dayparts: string[]; language: string | null; onSale: number; inDates: boolean
@@ -238,7 +238,8 @@ export function AthenaLine({ f, set }: { f: ShopFilter; set: (p: Partial<ShopFil
 
 // ---- Products view ----------------------------------------------------------------------------------------------------------
 export function ProductCardView({ p, onBuy, guest, onSaved, layout }: { p: ProductCard; onBuy: (p: ProductCard) => void; guest: boolean; onSaved?: (key: string, v: boolean) => void; layout: 'grid' | 'list' }) {
-  const priceLabel = p.saleType === 'fixed' ? t('Price') : t('Starting price')
+  // a podcast with ad slots shows once, from its cheapest slot (owner's fixes, 4 Dec)
+  const priceLabel = p.adSlots ? t('From') : p.saleType === 'fixed' ? t('Price') : t('Starting price')
   const next = slotWhen(p.nextAt, p.channel)
   const reachTag = p.reachMatch === 'close' ? <span className="badge">{t('Close match')}<Tip text={GLOSSARY.closeMatch} label={t('Close match')} /></span> : p.reachMatch === 'none' ? <span className="badge muted">{t('Reach not given')}</span> : null
   const media = p.channel === 'other' && p.channelOther ? p.channelOther : CHANNEL_NAME[p.channel] ?? p.channel
@@ -257,6 +258,7 @@ export function ProductCardView({ p, onBuy, guest, onSaved, layout }: { p: Produ
         {sectors && <span className="pc-sectors small" title={sec.map(x => t(x)).join(sep)}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6" /></svg><span>{sectors}</span></span>}</div>
       {!guest && onSaved && <ShopStar brandKey={p.brandKey} name={p.brand} saved={p.saved} onChange={v => onSaved(p.brandKey, v)} />}</div>
     <div className="row-flex pc-tags"><span className="tag"><SaleIcon k={p.saleType} />{saleLabel(p.saleType)}<Tip text={GLOSSARY[p.saleType as 'auction' | 'fixed' | 'quick_sale'] ?? GLOSSARY.quick_sale} label={saleLabel(p.saleType)} /></span>
+      {!!p.adSlots && p.adSlots > 1 && <span className="tag">{t('{n} ad slots', { n: p.adSlots })}</span>}
       {p.buyNowPrice != null && <span className="tag">{t('Buy now {amount}', { amount: money(p.buyNowPrice) })}<Tip text={GLOSSARY.buyNow} label={t('Buy now')} /></span>}{reachTag}</div>
     <div className="pc-price"><span className="small muted">{priceLabel}</span><b className="num">{money(p.price)}</b></div>
     <span className="small muted">{t('{n} on sale', { n: p.onSale })} · {t('next: {when}', { when: next })}</span>
@@ -277,11 +279,13 @@ export function ShopStar({ brandKey, name, saved, onChange }: { brandKey: string
   </button>
 }
 
-type DateLine = { id: string; label: string | null; kind: string; saleType: string; startsAt: string; endsAt: string | null; closesAt: string; price: number; buyNowPrice: number | null; timed: boolean }
+type DateLine = { id: string; label: string | null; kind: string; saleType: string; startsAt: string; endsAt: string | null; closesAt: string; price: number; buyNowPrice: number | null; timed: boolean
+  slotName?: string; adType?: string | null; adLength?: string | null }
 /** The dates on sale for one product: pick a date, then the bid drawer opens for that listing. */
-export function DatesPanel({ placementId, title, onPick, onClose }: { placementId: string; title: string; onPick: (slotId: string) => void; onClose: () => void }) {
+export function DatesPanel({ placementId, title, adSlots, onPick, onClose }: { placementId: string; title: string; adSlots?: number; onPick: (slotId: string) => void; onClose: () => void }) {
   const [lines, setLines] = useState<DateLine[] | null>(null), [error, setError] = useState('')
-  useEffect(() => { api<DateLine[]>(`/directory/products/${placementId}/dates`).then(setLines, e => setError(e.message)) }, [placementId])
+  useEffect(() => { api<DateLine[]>(`/directory/products/${placementId}/dates${adSlots ? '?adSlots=1' : ''}`).then(setLines, e => setError(e.message)) }, [placementId, adSlots])
+  if (adSlots) return <EpisodePicker title={title} lines={lines} error={error} onPick={onPick} onClose={onClose} />
   const closes = (iso: string) => { const h = Math.max(0, Math.round((new Date(iso).getTime() - Date.now()) / 3_600_000)); return h < 48 ? t('Closes in {h}h', { h }) : null }
   return <Modal onClose={onClose} label={t('Dates on sale')}><section className="card dates-panel">
     <header className="drawer-h"><div><h2>{t('Pick a date')}</h2><p className="small muted" dir="auto">{title}</p></div><button className="btn" onClick={onClose} aria-label={t('Close')}>✕</button></header>
@@ -292,6 +296,32 @@ export function DatesPanel({ placementId, title, onPick, onClose }: { placementI
       <b>{slotWhen(l.startsAt, l.timed ? 'radio' : 'digital')}</b>{l.label && <span className="small muted">{l.label}</span>}
       <span className="num">{money(l.price)}</span><span className="tag"><SaleIcon k={l.saleType} />{saleLabel(l.saleType)}</span>
       {closes(l.closesAt) && <span className="badge warn">{closes(l.closesAt)}</span>}</button></li>)}</ul>}
+  </section></Modal>
+}
+
+/**
+ * A podcast with ad slots (owner's fixes, 4 Dec): the buyer picks an episode date, then the ad slot, each with its name, ad type,
+ * ad length and price; then the bid drawer opens for that slot on that date.
+ */
+function EpisodePicker({ title, lines, error, onPick, onClose }: { title: string; lines: DateLine[] | null; error: string; onPick: (slotId: string) => void; onClose: () => void }) {
+  const [day, setDay] = useState<string | null>(null)
+  const dayOf = (iso: string) => new Date(new Date(iso).getTime() + 4 * 3_600_000).toISOString().slice(0, 10) // Dubai date
+  const days = [...new Set((lines ?? []).map(l => dayOf(l.startsAt)))]
+  const on = (d: string) => (lines ?? []).filter(l => dayOf(l.startsAt) === d)
+  return <Modal onClose={onClose} label={t('Dates on sale')}><section className="card dates-panel">
+    <header className="drawer-h"><div><h2>{day ? t('Pick an ad slot') : t('Pick an episode date')}</h2><p className="small muted" dir="auto">{title}</p></div><button className="btn" onClick={onClose} aria-label={t('Close')}>✕</button></header>
+    {error && <p className="error">{error}</p>}
+    {!lines && !error && <p className="muted">{t('Loading…')}</p>}
+    {lines && !lines.length && <p className="muted">{t('Nothing on sale for this product right now.')}</p>}
+    {lines && lines.length > 0 && !day && <ul className="date-lines">{days.map(d => { const l = on(d), from = Math.min(...l.map(x => Number(x.price)))
+      return <li key={d}><button type="button" onClick={() => setDay(d)}>
+        <b>{slotWhen(l[0].startsAt, 'digital')}</b><span className="small muted">{t(l.length === 1 ? '1 ad slot' : '{n} ad slots', { n: l.length })}</span>
+        <span className="num">{t('From')} {money(from)}</span></button></li> })}</ul>}
+    {day && <><button type="button" className="btn sm" onClick={() => setDay(null)}>‹ {t('All dates')}</button>
+      <p className="small muted">{slotWhen(on(day)[0]?.startsAt ?? day, 'digital')}</p>
+      <ul className="date-lines">{on(day).map(l => <li key={l.id}><button type="button" onClick={() => onPick(l.id)}>
+        <b dir="auto">{l.slotName}</b><span className="small muted" dir="auto">{[l.adType, l.adLength].filter(Boolean).join(' · ')}</span>
+        <span className="num">{money(l.price)}</span><span className="tag"><SaleIcon k={l.saleType} />{saleLabel(l.saleType)}</span></button></li>)}</ul></>}
   </section></Modal>
 }
 
@@ -330,15 +360,15 @@ export function useProducts(f: ShopFilter, sort: ShopSort, enabled: boolean, rel
 /** Buying from the shop: the dates panel, then the bid drawer; the Campaign drawer; and My bids beside the results. */
 export function useBuying() {
   const guest = useGuest(), narrow = useNarrow()
-  const [pick, setPick] = useState<{ placementId: string; title: string } | null>(null), [slot, setSlot] = useState<string | null>(null)
+  const [pick, setPick] = useState<{ placementId: string; title: string; adSlots?: number } | null>(null), [slot, setSlot] = useState<string | null>(null)
   const [campaignOpen, setCampaignOpen] = useState(false), [reload, setReload] = useState(0)
   const ui = <>
-    {pick && <DatesPanel placementId={pick.placementId} title={pick.title} onClose={() => setPick(null)} onPick={id => { setPick(null); setSlot(id) }} />}
+    {pick && <DatesPanel placementId={pick.placementId} title={pick.title} adSlots={pick.adSlots} onClose={() => setPick(null)} onPick={id => { setPick(null); setSlot(id) }} />}
     {slot && <BidDrawer slotId={slot} onClose={() => setSlot(null)} onDone={() => setReload(r => r + 1)} />}
     {campaignOpen && <CampaignDrawer onClose={() => setCampaignOpen(false)} onSeeDates={(placementId, title) => { setCampaignOpen(false); setPick({ placementId, title }) }} />}
   </>
   const myBids = guest ? null : <MyBids folded narrow={narrow} reload={reload} onOpen={setSlot} />
-  return { guest, ui, myBids, reload, buy: (p: { placementId: string; title: string }) => setPick(p), openSlot: setSlot, openCampaign: () => setCampaignOpen(true) }
+  return { guest, ui, myBids, reload, buy: (p: { placementId: string; title: string; adSlots?: number }) => setPick(p), openSlot: setSlot, openCampaign: () => setCampaignOpen(true) }
 }
 
 /** The Campaign button: the campaign being shopped for (what's added, estimated total, budget left) opens in the Campaign drawer. */

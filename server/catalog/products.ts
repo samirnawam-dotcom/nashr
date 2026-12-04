@@ -124,11 +124,15 @@ export async function saveMedia(db: Db, a: { id?: string; productId: string; com
 /** Keep the media type's own placement in step with its fields (or set it aside while it is sold by programme). */
 async function syncMain(db: Db, outletId: string, actor: string, at: Date) {
   const o = await one(db, `select * from outlets where id = $1`, [outletId])
-  const d = o.details ?? {}, byProgramme = HAS_PROGRAMMES.includes(o.channel) && !!d.programmes
+  const d = o.details ?? {}
+  // a podcast is sold by its ad slots when it has any (they air on its release days), otherwise as one item at its own price
+  const adSlots = o.channel === 'podcast' ? (await db.query(`select count(*)::int n from placements where outlet_id = $1 and kind = 'programme' and not archived`, [outletId])).rows[0].n : 0
+  if (o.channel === 'podcast' && adSlots) await db.query(`update placements set days = $2 where outlet_id = $1 and kind = 'programme' and not archived`, [outletId, d.days?.length ? d.days : [1, 2, 3, 4, 5, 6, 7]])
+  const byProgramme = o.channel === 'podcast' ? adSlots > 0 : HAS_PROGRAMMES.includes(o.channel) && !!d.programmes
   const main = (await db.query(`select id from placements where outlet_id = $1 and kind = 'main' order by archived, id limit 1`, [outletId])).rows[0]
   if (byProgramme) { if (main) await db.query(`update placements set archived = true where id = $1`, [main.id]); return }
   // an older newspaper, website and so on is sold through the items it already had; it gets no unit of its own until those are gone
-  if (d.programmes && !main) return
+  if (d.programmes && !main && o.channel !== 'podcast') return
   const f = TYPE_FIELDS[o.channel] ?? [], opt = (k: string) => f.find(x => x.key === k)?.options
   // named by its format (a social product by its platform too); screens put the outlet's name in front: "The National · Custom"
   const fmt = label(opt('format'), d.format), name = [o.channel === 'social' ? label(opt('platform'), d.platform) : '', fmt].filter(Boolean).join(' · ') || o.name
@@ -160,11 +164,14 @@ export async function saveProgramme(db: Db, a: { id?: string; outletId: string; 
   const o = (await db.query(`select * from outlets where id = $1 and company_id = $2 and not archived`, [a.outletId, a.companyId])).rows[0]
   if (!o) throw new MarketError('This product was not found.')
   if (!HAS_PROGRAMMES.includes(o.channel)) throw new MarketError('Only Radio, TV and Podcast have programmes.')
-  const p = a.p, d = p.details ?? {}
-  if (!p.name?.trim()) throw new MarketError('Add the programme name.')
+  const p = a.p, podcast = o.channel === 'podcast'
+  // an ad slot airs on the podcast's release days; its type is its format
+  const d = podcast ? { adType: String(p.details?.adType ?? '').trim(), adLength: String(p.details?.adLength ?? '').trim(), days: o.details?.days?.length ? o.details.days : [1, 2, 3, 4, 5, 6, 7], format: String(p.details?.adType ?? '').trim() } : p.details ?? {}
+  if (!p.name?.trim()) throw new MarketError(podcast ? 'Add the ad slot name.' : 'Add the programme name.')
+  if (podcast && p.defaultPrice == null) throw new MarketError('Add the ad slot price.')
   first(fieldProblems(PROGRAMME_FIELDS(o.channel), d))
   if ((p.notes ?? '').length > 500) throw new MarketError('Keep it to 500 characters.')
-  noContacts(p.name, p.notes, d.format, d.adLength)
+  noContacts(p.name, p.notes, d.format, d.adLength, (d as any).adType)
   const creative = p.creativeDays ?? o.creative_days, close = p.closeDays ?? o.close_days, price = p.defaultPrice ?? Number(o.default_price)
   const dl = deadlineProblem(creative, close); if (dl) throw new MarketError(dl)
   await checkDeadlines(db, { creativeLeadHours: creative * 24, closeLeadHours: close * 24 }, at)
@@ -185,7 +192,35 @@ export async function saveProgramme(db: Db, a: { id?: string; outletId: string; 
     await db.query(`update placements set kind = 'programme', default_price = $2, details = $3 where id = $1`,
       [id, p.defaultPrice ?? null, JSON.stringify({ ...d, notes: p.notes ?? null, overrides: { price: p.defaultPrice ?? null, creativeDays: p.creativeDays ?? null, closeDays: p.closeDays ?? null } })])
   }
+  if (podcast) await syncMain(db, a.outletId, actor, at) // the first ad slot takes over from the podcast's own item; the last one gives it back
   return id!
+}
+
+/** Delete a programme or ad slot: dates not yet bid on come off sale; bookings already made carry on. */
+export async function archiveProgramme(db: Db, id: string, companyId: string, actor: string, at: Date) {
+  const p = (await db.query(`select p.id, p.outlet_id from placements p join outlets o on o.id = p.outlet_id where p.id = $1 and o.company_id = $2 and p.kind = 'programme' and not p.archived`, [id, companyId])).rows[0]
+  if (!p) throw new MarketError('This programme was not found.')
+  await db.query(`update placements set archived = true where id = $1`, [id])
+  await db.query(`update slots s set status = 'blocked' where s.placement_id = $1 and s.status = 'open' and not exists (select 1 from bids b where b.slot_id = s.id)`, [id])
+  await audit(db, actor, 'programme.deleted', 'placement', id, null, at)
+  await syncMain(db, p.outlet_id, actor, at)
+}
+
+/**
+ * "Copy details from" (owner's fixes, 4 Dec): the form already carries the copied text; the cover image and a podcast's ad slots are
+ * copied here. Nothing stays linked: the new product has its own copies, and no dates, offers or bookings come with them.
+ */
+export async function copyExtras(db: Db, a: { to: string; from: string; companyId: string; cover: boolean; adSlots: boolean }, actor: string, at: Date) {
+  const src = (await db.query(`select id, channel, cover_key from outlets where id = $1 and company_id = $2`, [a.from, a.companyId])).rows[0]
+  if (!src) throw new MarketError('The product to copy from was not found.')
+  const dst = (await db.query(`select channel from outlets where id = $1 and company_id = $2`, [a.to, a.companyId])).rows[0]
+  if (a.cover && src.cover_key) await db.query(`update outlets set cover_key = $2 where id = $1`, [a.to, src.cover_key])
+  if (a.adSlots && src.channel === 'podcast' && dst?.channel === 'podcast') {
+    const slots = (await db.query(`select name, default_price, starting_price, creative_lead_hours, close_lead_hours, details from placements where outlet_id = $1 and kind = 'programme' and not archived order by name`, [a.from])).rows
+    for (const x of slots) await saveProgramme(db, { outletId: a.to, companyId: a.companyId, p: { name: x.name, notes: x.details?.notes ?? undefined,
+      defaultPrice: Number(x.default_price ?? x.starting_price), creativeDays: x.details?.overrides?.creativeDays ?? null, closeDays: x.details?.overrides?.closeDays ?? null,
+      details: { adType: x.details?.adType ?? x.details?.format ?? '', adLength: x.details?.adLength ?? '' } } as any }, actor, at)
+  }
 }
 
 export type ListingInput = { placementId: string; from: string; length: 'once' | 'weeks' | 'rolling'; weeks?: number; saleType: 'auction' | 'fixed' | 'quick_sale'

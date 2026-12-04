@@ -19,6 +19,8 @@ const days = (label: string): Field => ({ key: 'days', label, kind: 'days', requ
 const airtime: Field = { key: 'airtime', label: 'Airtime', kind: 'airtime', required: true, help: 'Start and end time, Dubai time.' }
 const breaks: Field = { key: 'breaks', label: 'Breaks', kind: 'breaks', required: true, help: 'Each break is sold on its own.' }
 const adLength: Field = { key: 'adLength', label: 'Ad length', kind: 'text', required: true, help: 'For example: 30 seconds' }
+// a podcast product need not be an ad (a guest appearance, say): its own ad length is optional; each ad slot has its own (owner's fixes, 4 Dec)
+const adLengthOptional: Field = { ...adLength, required: false }
 
 export const TYPE_FIELDS: Record<string, Field[]> = {
   radio: [days('Days'), airtime, breaks, { key: 'format', label: 'Format', kind: 'suggest', required: true, options: [['Ad spot', 'Ad spot'], ['Live read', 'Live read'], ['Sponsorship', 'Sponsorship'], ['Time check', 'Time check']] }, adLength],
@@ -40,7 +42,7 @@ export const TYPE_FIELDS: Record<string, Field[]> = {
     { key: 'runs', label: 'How long it runs', kind: 'pick', required: true, options: o(['24h', '24 hours'], ['1w', '1 week']) },
   ],
   newsletter: [days('Send days'), { key: 'format', label: 'Format', kind: 'pick', required: true, options: o(['top_sponsor', 'Top sponsor slot'], ['banner', 'Banner'], ['dedicated', 'Dedicated send']) }],
-  podcast: [days('Release days'), { key: 'format', label: 'Format', kind: 'pick', required: true, options: o(['preroll', 'Pre-roll'], ['midroll', 'Mid-roll'], ['postroll', 'Post-roll'], ['host_read', 'Host read']) }, adLength],
+  podcast: [days('Release days'), { key: 'format', label: 'Format', kind: 'pick', required: true, options: o(['preroll', 'Pre-roll'], ['midroll', 'Mid-roll'], ['postroll', 'Post-roll'], ['host_read', 'Host read']) }, adLengthOptional],
   social: [
     { key: 'platform', label: 'Platform', kind: 'pick', required: true, options: o(['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['x', 'X'], ['youtube', 'YouTube'], ['linkedin', 'LinkedIn'], ['snapchat', 'Snapchat']) },
     { key: 'format', label: 'Format', kind: 'pick', required: true, options: o(['post', 'Post'], ['reel', 'Reel or video'], ['story', 'Story'], ['carousel', 'Carousel']) },
@@ -49,7 +51,16 @@ export const TYPE_FIELDS: Record<string, Field[]> = {
 }
 /** Radio, TV and Podcast can be sold by programme; each programme has the type's own fields (not frequency or platform). */
 export const HAS_PROGRAMMES = ['radio', 'tv', 'podcast']
-export const PROGRAMME_FIELDS = (channel: string) => TYPE_FIELDS[channel].filter(f => ['days', 'airtime', 'breaks', 'format', 'adLength'].includes(f.key))
+/**
+ * A podcast's ad slots (owner's fixes, 4 Dec): sold inside the podcast, each with a name, ad type, ad length and price; they air on the
+ * podcast's release days. The grey examples show inside the empty boxes.
+ */
+export const AD_SLOT_FIELDS: Field[] = [
+  { key: 'adType', label: 'Ad type', kind: 'text', required: true, help: 'Piece to camera / Host read / Logo bug' },
+  { key: 'adLength', label: 'Ad length', kind: 'text', required: true, help: '30 seconds' },
+]
+export const PROGRAMME_FIELDS = (channel: string) => channel === 'podcast' ? AD_SLOT_FIELDS
+  : TYPE_FIELDS[channel].filter(f => ['days', 'airtime', 'breaks', 'format', 'adLength'].includes(f.key))
 
 /** Creative specs: the file type for the media type, then its length or size. */
 export const SPEC_TYPES: Record<string, Opt[]> = {

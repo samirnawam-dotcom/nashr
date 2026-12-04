@@ -25,7 +25,8 @@ export const mediaName = (m: Pick<Media, 'channel' | 'channelOther'>) => m.chann
 export const titleOf = (p: Pick<Product, 'name'>, s: Pick<Sellable, 'name'>) => s.name && s.name !== p.name ? `${p.name} · ${s.name}` : p.name
 /** A product's title: "The National · Custom" when it is sold as one, its own name ("Skyline FM Radio") when it is sold by programme. */
 /** Radio, TV and podcast products can be sold show by show (also true of products made before the tick-box existed). */
-export const byProgramme = (m: Media) => !!m.details?.programmes || m.sellable.some(s => s.kind === 'programme')
+// a podcast is sold by its ad slots when it has any (owner's fixes, 4 Dec); radio and TV when set to sell by programme
+export const byProgramme = (m: Media) => m.channel === 'podcast' ? m.sellable.some(s => s.kind === 'programme') : !!m.details?.programmes || m.sellable.some(s => s.kind === 'programme')
 export const productTitle = (p: Pick<Product, 'name'>, m: Media) => { const main = byProgramme(m) ? undefined : m.sellable.find(s => s.kind === 'main')
   return main ? titleOf(p, main) : m.name && m.name !== p.name ? m.name : `${p.name} · ${mediaName(m)}` }
 /** Every sellable thing the publisher can list, named the way the owner wrote it. */

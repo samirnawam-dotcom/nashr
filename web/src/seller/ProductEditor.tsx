@@ -97,11 +97,57 @@ const fromMedia = (m: Media): MediaInput => ({ channel: m.channel, channelOther:
   markets: m.markets ?? [], reach: m.reach, reachUnit: m.reachUnit, sectors: m.sectors ?? [], blocked: m.blocked ?? [], defaultPrice: m.defaultPrice ?? 0, creativeDays: m.creativeDays ?? 2,
   closeDays: m.closeDays ?? 5, specType: m.specType ?? '', specDetail: m.specDetail ?? '', notes: m.notes ?? '', details: m.details ?? {}, audiences: m.audiences ?? [], blockedAdvertisers: m.blockedAdvertisers ?? [], nameAr: m.nameAr ?? '', website: m.website ?? '' })
 
-function MediaForm({ product, m, onSaved, onCancel }: { product: Product; m?: Media; onSaved: (id: string) => void; onCancel: () => void }) {
+type CopyPart = 'details' | 'cover' | 'audience' | 'reach' | 'sectors' | 'requirements' | 'adSlots'
+const ALL_PARTS: Record<CopyPart, boolean> = { details: true, cover: true, audience: true, reach: true, sectors: true, requirements: true, adSlots: true }
+const PART_LABEL: [CopyPart, string, string][] = [
+  ['details', 'Details', 'Media type, language, website, description, and for podcasts the release days and format'],
+  ['cover', 'Cover image', ''], ['audience', 'Audience', ''], ['reach', 'Reach', ''], ['sectors', 'Sectors', ''],
+  ['requirements', 'Requirements', 'Price, deadlines, creative specs and notes'], ['adSlots', 'Ad slots', ''],
+]
+
+/**
+ * "Copy details from" at the top of Add a product: any product the publisher has, grouped by outlet, and tick boxes for what comes
+ * across (all ticked). The name is never copied, nor any dates, offers, bookings or sales; nothing stays linked to the original.
+ */
+function CopyFrom({ others, picked, onPick, onCopy, copied }: { others: Product[]; picked: Media | null; onPick: (m: Media | null) => void; onCopy: (m: Media, parts: Record<CopyPart, boolean>) => void; copied: Media | null }) {
+  const [parts, setParts] = useState<Record<CopyPart, boolean>>(ALL_PARTS)
+  const groups = others.filter(o => o.media.length)
+  if (!groups.length) return null
+  const shown = PART_LABEL.filter(([k]) => k !== 'adSlots' || (picked?.channel === 'podcast' && picked.sellable.some(s => s.kind === 'programme')))
+    .filter(([k]) => k !== 'cover' || !!picked?.coverUrl)
+  return <div className="ed-copy">
+    <div className="field"><label htmlFor="copy-from">{t('Copy details from:')}</label>
+      <select id="copy-from" value={picked?.id ?? ''} onChange={e => { const id = e.target.value; onPick(groups.flatMap(o => o.media).find(x => x.id === id) ?? null); setParts(ALL_PARTS) }}>
+        <option value="">{t("Don't copy, start empty")}</option>
+        {groups.map(o => <optgroup key={o.id} label={o.name}>{o.media.map(x => <option key={x.id} value={x.id}>{x.name && x.name !== o.name ? x.name : `${o.name} · ${mediaName(x)}`}</option>)}</optgroup>)}
+      </select></div>
+    {picked && <><div className="ed-copy-parts" role="group" aria-label={t('What to copy')}>{shown.map(([k, l, help]) =>
+      <label key={k} className="check" title={help ? t(help) : undefined}><input type="checkbox" checked={parts[k]} onChange={e => setParts({ ...parts, [k]: e.target.checked })} /> {t(l)}</label>)}</div>
+      <div className="row-flex"><button type="button" className="btn" onClick={() => onCopy(picked, parts)}>{t('Copy')}</button>
+        <span className="small muted">{t('The name, dates on sale, offers and bookings are never copied. Nothing stays linked: changing this product never changes the other.')}</span></div></>}
+    {copied && <p className="ok small" role="status">{t('Copied from {name}. Change what is different, then save.', { name: copied.name })}</p>}
+  </div>
+}
+
+function MediaForm({ product, m, others = [], duplicate, onSaved, onCancel }: { product: Product; m?: Media; others?: Product[]; duplicate?: Media; onSaved: (id: string) => void; onCancel: () => void }) {
   const [f, setF] = useState<MediaInput>(m ? fromMedia(m) : blank()), [tried, setTried] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [allSectors, setAllSectors] = useState(!(m?.sectors?.length)), [notRun, setNotRun] = useState((m?.blockedAdvertisers ?? []).join(', '))
   const set = (patch: Partial<MediaInput>) => setF(x => ({ ...x, ...patch })), setD = (patch: Record<string, any>) => setF(x => ({ ...x, details: { ...x.details, ...patch } }))
-  const byProgramme = HAS_PROGRAMMES.includes(f.channel) && !!f.details.programmes
+  // "Copy details from" (owner's fixes, 4 Dec): fill a new product from one the publisher already has; the name is never copied
+  const [copyFrom, setCopyFrom] = useState<Media | null>(null), [copied, setCopied] = useState<{ from: string; cover: boolean; adSlots: boolean } | null>(null)
+  function applyCopy(src: Media, parts: Record<CopyPart, boolean>) {
+    const x = fromMedia(src)
+    setF(cur => ({ ...cur, name: '', nameAr: '',
+      ...(parts.details ? { channel: x.channel, channelOther: x.channelOther, language: x.language, website: x.website, description: x.description, details: { ...x.details } } : {}),
+      ...(parts.audience ? { audience: x.audience, audiences: x.audiences, markets: x.markets } : {}),
+      ...(parts.reach ? { reach: x.reach, reachUnit: x.reachUnit } : {}),
+      ...(parts.sectors ? { sectors: x.sectors, blocked: x.blocked, blockedAdvertisers: x.blockedAdvertisers } : {}),
+      ...(parts.requirements ? { defaultPrice: x.defaultPrice, creativeDays: x.creativeDays, closeDays: x.closeDays, specType: x.specType, specDetail: x.specDetail, notes: x.notes } : {}) }))
+    if (parts.sectors) { setAllSectors(!src.sectors?.length); setNotRun((src.blockedAdvertisers ?? []).join(', ')) }
+    setCopied({ from: src.id, cover: parts.cover && !!src.coverUrl, adSlots: parts.adSlots && src.channel === 'podcast' && src.sellable.some(s => s.kind === 'programme') })
+  }
+  useEffect(() => { if (duplicate) applyCopy(duplicate, ALL_PARTS) }, [duplicate?.id])
+  const byProgramme = f.channel !== 'podcast' && HAS_PROGRAMMES.includes(f.channel) && !!f.details.programmes
   // a product made before this form (a newspaper, a website…) that is sold through the items it already had
   const older = !HAS_PROGRAMMES.includes(f.channel) && !!f.details.programmes
   const noDesc = !!m && !m.description?.trim()   // made before this form and never described: the description stays optional
@@ -117,13 +163,15 @@ function MediaForm({ product, m, onSaved, onCancel }: { product: Product; m?: Me
       const body = { ...f, sectors: allSectors ? [] : f.sectors, reach: f.reach || null, reachUnit: f.reach ? f.reachUnit || null : null, channelOther: f.channel === OTHER ? f.channelOther : undefined,
         specDetail: f.specDetail || undefined, notes: f.notes || undefined, nameAr: (f.nameAr ?? '').trim(), website: (f.website ?? '').trim(),
         audiences: f.audiences ?? [], blockedAdvertisers: [...new Set(notRun.split(',').map(x => x.trim()).filter(x => x.length > 1))] }
-      const r = m ? await api<{ id: string }>(`/seller/media/${m.id}`, { method: 'PUT', body }) : await api<{ id: string }>(`/seller/products/${product.id}/media`, { method: 'POST', body })
+      const r = m ? await api<{ id: string }>(`/seller/media/${m.id}`, { method: 'PUT', body })
+        : await api<{ id: string }>(`/seller/products/${product.id}/media`, { method: 'POST', body: { ...body, ...(copied && (copied.cover || copied.adSlots) ? { copyFrom: copied } : {}) } })
       onSaved(r.id)
     } catch (e: any) { setError(tm(e.message)) } finally { setBusy(false) }
   }
   const aed = (v: string) => Math.round(Number(v.replace(/,/g, '')) * 100) || 0
   return <section className="card pad ed-form form">
     <div className="ed-fh"><h2>{m ? t('Edit {name}', { name: m.name }) : t('Add a product')}</h2><span className="spacer" /><button type="button" className="btn" onClick={onCancel}>{t('Cancel')}</button></div>
+    {!m && <CopyFrom others={others} picked={copyFrom} onPick={setCopyFrom} onCopy={applyCopy} copied={copied ? [...others.flatMap(o => o.media)].find(x => x.id === copied.from) ?? null : null} />}
     <div className="field"><span className="lbl">{t('Media type')} <span className="req">*</span></span>
       <div className="ed-types" role="radiogroup" aria-label={t('Media type')}>{MEDIA.map(c => <button key={c} type="button" role="radio" aria-checked={f.channel === c} disabled={!!m && m.channel !== c}
         className={f.channel === c ? 'on' : ''} onClick={() => set({ channel: c, details: c === f.channel ? f.details : {}, specType: '' })}>
@@ -143,13 +191,14 @@ function MediaForm({ product, m, onSaved, onCancel }: { product: Product; m?: Me
       <div className="field"><label htmlFor={`${idp}-desc`}>{noDesc ? t('Description (optional)') : t('Description')} {!noDesc && <span className="req">*</span>}</label><textarea id={`${idp}-desc`} dir="auto" rows={3} maxLength={1000} value={f.description} onChange={e => set({ description: e.target.value })} /><Err m={err('description')} /></div>
       {m && <div className="field"><span className="lbl">{t('Cover image (optional)')}</span><CoverPicker url={m.coverUrl ?? null} channel={m.channel} endpoint={`/seller/outlets/${m.id}/cover`} /></div>}
 
-      {HAS_PROGRAMMES.includes(f.channel) && <label className="ed-switch"><input type="checkbox" checked={byProgramme} onChange={e => setD({ programmes: e.target.checked })} />
+      {HAS_PROGRAMMES.includes(f.channel) && f.channel !== 'podcast' && <label className="ed-switch"><input type="checkbox" checked={byProgramme} onChange={e => setD({ programmes: e.target.checked })} />
         <span><b>{t('Sell it by programme')}</b><span className="small muted">{t('Each show, for example Morning Markets, gets its own days, airtime and breaks. Leave off to sell it as one.')}</span></span></label>}
       {byProgramme && <p className="ed-after small">{t("You'll add each programme after saving.")}</p>}
       {older && <p className="ed-after small">{t('This product is sold through what you added before: {names}. Edit or list them from the product\'s row.', { names: (m?.sellable ?? []).map(x => x.name).join(', ') })}</p>}
       {!byProgramme && !older && TYPE_FIELDS[f.channel] && <><h3 className="ed-sec">{t('{type} details', { type: f.channel === OTHER ? f.channelOther || t('Other') : t(MEDIA_LABEL[f.channel]) })}</h3>
         <div className="ed-type"><TypeFields idp={idp} fields={TYPE_FIELDS[f.channel]} d={f.details} set={setD} err={err} /></div>
-        {f.channel === 'magazine' && <p className="small muted">{t('No time field: the date the magazine comes out is picked when you list it.')}</p>}</>}
+        {f.channel === 'magazine' && <p className="small muted">{t('No time field: the date the magazine comes out is picked when you list it.')}</p>}
+        {f.channel === 'podcast' && <p className="small muted">{t('Sell ad slots? Add them on the podcast after saving, each with its own name, ad type, ad length and price. Without ad slots, the podcast is sold as one item at its own price, for example a guest appearance.')}</p>}</>}
 
       <h3 className="ed-sec">{t('Who it reaches')}</h3>
       <div className="field"><label htmlFor={`${idp}-aud`}>{t('Audience')} <span className="req">*</span></label><input id={`${idp}-aud`} dir="auto" maxLength={300} value={f.audience} onChange={e => set({ audience: e.target.value })} placeholder={t('Business commuters, 25-45')} /><Err m={err('audience')} /></div>
@@ -189,34 +238,54 @@ function MediaForm({ product, m, onSaved, onCancel }: { product: Product; m?: Me
 }
 
 function ProgrammeForm({ media, p, onSaved, onCancel }: { media: Media; p?: Sellable; onSaved: () => void; onCancel: () => void }) {
-  const ov = p?.details?.overrides ?? {}
-  const [name, setName] = useState(p?.name ?? ''), [notes, setNotes] = useState(p?.details?.notes ?? ''), [d, setDd] = useState<Record<string, any>>(p ? { days: p.days, airStart: p.startsAt ?? '', airEnd: p.endsAt ?? '',
-    breaks: (p.breaks ?? []).map(b => ({ at: b.at ?? '' })), format: p.details?.format ?? p.format ?? '', adLength: p.details?.adLength ?? '' } : { days: [1, 2, 3, 4, 5], breaks: [] })
+  const ov = p?.details?.overrides ?? {}, podcast = media.channel === 'podcast' // a podcast's programmes are its ad slots
+  const fromSellable = (x: Sellable) => ({ days: x.days, airStart: x.startsAt ?? '', airEnd: x.endsAt ?? '', breaks: (x.breaks ?? []).map(b => ({ at: b.at ?? '' })),
+    format: x.details?.format ?? x.format ?? '', adLength: x.details?.adLength ?? '', adType: x.details?.adType ?? x.format ?? '' })
+  const [name, setName] = useState(p?.name ?? ''), [notes, setNotes] = useState(p?.details?.notes ?? ''), [d, setDd] = useState<Record<string, any>>(p ? fromSellable(p) : { days: [1, 2, 3, 4, 5], breaks: [] })
   const [price, setPrice] = useState(ov.price ? String(ov.price / 100) : ''), [cd, setCd] = useState(ov.creativeDays != null ? String(ov.creativeDays) : ''), [bc, setBc] = useState(ov.closeDays != null ? String(ov.closeDays) : '')
   const [tried, setTried] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const fields = PROGRAMME_FIELDS(media.channel), problems = [...(name.trim() ? [] : [['name', 'Add the programme name.']] as [string, string][]), ...fieldProblems(fields, d)]
+  // "Copy details from" another programme or ad slot of this product (the name is never copied)
+  const siblings = media.sellable.filter(x => x.kind === 'programme' && x.id !== p?.id), [copyId, setCopyId] = useState(''), [copiedFrom, setCopiedFrom] = useState('')
+  function copyNow() {
+    const x = siblings.find(y => y.id === copyId); if (!x) return
+    const o = x.details?.overrides ?? {}
+    setDd(fromSellable(x)); setNotes(x.details?.notes ?? ''); setPrice(o.price ? String(o.price / 100) : podcast && x.defaultPrice ? String(x.defaultPrice / 100) : '')
+    setCd(o.creativeDays != null ? String(o.creativeDays) : ''); setBc(o.closeDays != null ? String(o.closeDays) : ''); setCopiedFrom(x.name)
+  }
+  const fields = PROGRAMME_FIELDS(media.channel), problems = [...(name.trim() ? [] : [['name', podcast ? 'Add the ad slot name.' : 'Add the programme name.']] as [string, string][]),
+    ...(podcast && !(Number(price.replace(/,/g, '')) > 0) ? [['price', 'Add the ad slot price.']] as [string, string][] : []), ...fieldProblems(fields, d)]
   const err = (k: string) => tried ? problems.find(x => x[0] === k)?.[1] : undefined, idp = p?.id ?? `np-${media.id}`
   async function save() {
     setTried(true); setError(''); if (problems.length) return
     setBusy(true)
     try {
-      const body = { name, notes: notes || undefined, details: d, defaultPrice: price ? Math.round(Number(price) * 100) : null, creativeDays: cd ? Number(cd) : null, closeDays: bc ? Number(bc) : null }
+      const details = podcast ? { adType: d.adType ?? '', adLength: d.adLength ?? '' } : d
+      const body = { name, notes: notes || undefined, details, defaultPrice: price ? Math.round(Number(price.replace(/,/g, '')) * 100) : null, creativeDays: cd ? Number(cd) : null, closeDays: bc ? Number(bc) : null }
       if (p) await api(`/seller/programmes/${p.id}`, { method: 'PUT', body }); else await api(`/seller/media/${media.id}/programmes`, { method: 'POST', body })
       onSaved()
     } catch (e: any) { setError(tm(e.message)) } finally { setBusy(false) }
   }
   return <section className="card pad ed-form form ed-prog">
-    <div className="ed-fh"><h3>{p ? t('Edit {name}', { name: p.name }) : t('Add a programme')}</h3><span className="spacer" /><button type="button" className="btn" onClick={onCancel}>{t('Cancel')}</button></div>
-    <div className="field"><label htmlFor={`${idp}-pn`}>{t('Programme name')} <span className="req">*</span></label><input id={`${idp}-pn`} dir="auto" maxLength={80} value={name} onChange={e => setName(e.target.value)} placeholder={t('Morning Markets')} /><Err m={err('name')} /></div>
+    <div className="ed-fh"><h3>{p ? t('Edit {name}', { name: p.name }) : podcast ? t('Add ad slot') : t('Add a programme')}</h3><span className="spacer" /><button type="button" className="btn" onClick={onCancel}>{t('Cancel')}</button></div>
+    {!p && siblings.length > 0 && <div className="ed-copy"><div className="field"><label htmlFor={`${idp}-cp`}>{t('Copy details from:')}</label>
+      <div className="row-flex"><select id={`${idp}-cp`} value={copyId} onChange={e => setCopyId(e.target.value)}><option value="">{t("Don't copy, start empty")}</option>
+        {siblings.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+        <button type="button" className="btn" disabled={!copyId} onClick={copyNow}>{t('Copy')}</button></div></div>
+      {copiedFrom && <p className="ok small" role="status">{t('Copied from {name}. Change what is different, then save.', { name: copiedFrom })}</p>}</div>}
+    <div className="field"><label htmlFor={`${idp}-pn`}>{podcast ? t('Name') : t('Programme name')} <span className="req">*</span></label><input id={`${idp}-pn`} dir="auto" maxLength={80} value={name} onChange={e => setName(e.target.value)} placeholder={podcast ? t('Pre-roll / Mid-roll / Insert') : t('Morning Markets')} /><Err m={err('name')} /></div>
     <div className="ed-type"><TypeFields idp={idp} fields={fields} d={d} set={x => setDd(y => ({ ...y, ...x }))} err={err} /></div>
+    {podcast && <div className="field"><label htmlFor={`${idp}-sp`}>{t('Price (AED, excluding VAT)')} <span className="req">*</span></label>
+      <input id={`${idp}-sp`} inputMode="decimal" value={price} onChange={e => setPrice(e.target.value.replace(/[^\d.,]/g, ''))} placeholder="2,500" /><Err m={err('price')} />
+      <span className="small muted">{t('It airs on the podcast\'s release days: {days}.', { days: media.details?.days?.length ? daysText(media.details.days) : t('every day') })}</span></div>}
     <div className="field"><label htmlFor={`${idp}-pnotes`}>{t('Anything else buyers should know (optional)')}</label><textarea id={`${idp}-pnotes`} dir="auto" rows={2} maxLength={500} value={notes} onChange={e => setNotes(e.target.value)} /></div>
-    <details className="pl-more"><summary>{t('Price and deadlines for this programme (optional)')}</summary>
-      <p className="small muted">{t('Left empty, they come from the product: {price}, creative {c} days and bidding {b} days before.', { price: media.defaultPrice ? `AED ${(media.defaultPrice / 100).toLocaleString('en-US')}` : '—', c: media.creativeDays ?? '—', b: media.closeDays ?? '—' })}</p>
-      <div className="ed-3"><div className="field"><label htmlFor={`${idp}-pp`}>{t('Default price (AED)')}</label><input id={`${idp}-pp`} inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} /></div>
+    <details className="pl-more"><summary>{podcast ? t('Deadlines for this ad slot (optional)') : t('Price and deadlines for this programme (optional)')}</summary>
+      <p className="small muted">{podcast ? t('Left empty, they come from the podcast: creative {c} days and bidding {b} days before.', { c: media.creativeDays ?? '—', b: media.closeDays ?? '—' })
+        : t('Left empty, they come from the product: {price}, creative {c} days and bidding {b} days before.', { price: media.defaultPrice ? `AED ${(media.defaultPrice / 100).toLocaleString('en-US')}` : '—', c: media.creativeDays ?? '—', b: media.closeDays ?? '—' })}</p>
+      <div className="ed-3">{!podcast && <div className="field"><label htmlFor={`${idp}-pp`}>{t('Default price (AED)')}</label><input id={`${idp}-pp`} inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} /></div>}
         <div className="field"><label htmlFor={`${idp}-pc`}>{t('Creative due (days before it runs)')}</label><input id={`${idp}-pc`} inputMode="numeric" value={cd} onChange={e => setCd(e.target.value.replace(/\D/g, ''))} /></div>
         <div className="field"><label htmlFor={`${idp}-pb`}>{t('Bidding closes (days before it runs)')}</label><input id={`${idp}-pb`} inputMode="numeric" value={bc} onChange={e => setBc(e.target.value.replace(/\D/g, ''))} /></div></div></details>
     <PriceCheck channel={media.channel} priceAed={price || (media.defaultPrice ? String(media.defaultPrice / 100) : '')} placementId={p?.id} start={d.airStart || null} />
-    <div className="ed-save">{error && <p className="error" role="alert">{error}</p>}<span className="spacer" /><button type="button" className="btn primary" disabled={busy} onClick={save}>{p ? t('Save') : t('Add programme')}</button></div>
+    <div className="ed-save">{error && <p className="error" role="alert">{error}</p>}<span className="spacer" /><button type="button" className="btn primary" disabled={busy} onClick={save}>{p ? t('Save') : podcast ? t('Add ad slot') : t('Add programme')}</button></div>
   </section>
 }
 
@@ -256,12 +325,38 @@ function ItemForm({ s, channel, onSaved, onCancel }: { s: Sellable; channel: str
   </section>
 }
 
+/**
+ * A podcast's ad slots (owner's fixes, 4 Dec): optional; each is a row with its name, ad type, ad length and price, and Edit, Delete
+ * and List. With none, the podcast sells as one item at its own price; the first ad slot takes over from that.
+ */
+function AdSlots({ m, prog, setProg, listing, setListing, products, onChanged, onError }: { m: Media; prog: string | null; setProg: (v: string | null) => void
+  listing: string | null; setListing: (v: string | null) => void; products: Product[]; onChanged: (msg: string) => Promise<void>; onError: (e: string) => void }) {
+  const slots = m.sellable.filter(s => s.kind === 'programme')
+  async function remove(s: Sellable) {
+    if (!confirm(t('Delete the ad slot {name}? Dates not yet bid on come off sale; bookings already made carry on.', { name: s.name }))) return
+    try { await api(`/seller/programmes/${s.id}/delete`, { method: 'POST', body: {} }); await onChanged(t('Ad slot deleted.')) } catch (e: any) { onError(tm(e.message)) }
+  }
+  return <div className="ed-progs">
+    <div className="ed-mh"><h3>{t('Ad slots')}</h3>{prog !== `new-${m.id}` && <button type="button" className="btn" onClick={() => setProg(`new-${m.id}`)}>+ {t('Add ad slot')}</button>}</div>
+    {!slots.length && prog !== `new-${m.id}` && <p className="small muted">{t('No ad slots. The podcast is sold as one item at its own price. Add ad slots to sell pre-rolls, mid-rolls and the like separately.')}</p>}
+    {prog === `new-${m.id}` && <ProgrammeForm media={m} onCancel={() => setProg(null)} onSaved={() => onChanged(t('Ad slot saved.'))} />}
+    {slots.map(s => prog === s.id ? <ProgrammeForm key={s.id} media={m} p={s} onCancel={() => setProg(null)} onSaved={() => onChanged(t('Ad slot saved.'))} />
+      : <div key={s.id} className="ed-prow ad-slot"><span><b dir="auto">{s.name}</b><span className="small muted" dir="auto">{[s.details?.adType ?? s.format, s.details?.adLength, money(s.defaultPrice ?? s.startingPrice)].filter(Boolean).join(' · ')}
+          {s.openSlots > 0 ? ` · ${t('{n} on sale', { n: s.openSlots })}` : ''}</span></span>
+        <button type="button" className="btn" onClick={() => setProg(s.id)}>{t('Edit')}</button>
+        <button type="button" className="btn danger" onClick={() => remove(s)}>{t('Delete')}</button>
+        <button type="button" className="btn primary" onClick={() => setListing(`p-${s.id}`)}>{t('List')}</button></div>)}
+    {slots.map(s => listing === `p-${s.id}` && <ListingPanel key={`l-${s.id}`} products={products} placementId={s.id} onClose={() => setListing(null)} onDone={() => onChanged(t('Listed.'))} />)}
+  </div>
+}
+
 export function ProductEditorPage({ id }: { id?: string }) {
   const q = new URLSearchParams(location.search)
   const [all, setAll] = useState<Product[] | null>(null), [error, setError] = useState(''), [note, setNote] = useState('')
   const [name, setName] = useState(''), [description, setDescription] = useState(''), [notes, setNotes] = useState(''), [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState<string | null>(q.get('add') ? 'new' : q.get('media')), [prog, setProg] = useState<string | null>(null), [listing, setListing] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(q.get('open')), [outletForm, setOutletForm] = useState(!id), [newLogo, setNewLogo] = useState<Blob | null>(null)
+  const [dup, setDup] = useState<Media | undefined>(undefined) // Duplicate: the new-product form, filled from this one
   // an outlet's own id, or any of its products' or programmes' ids (the calendar's Edit opens the outlet that way)
   const find = (r: Product[]) => r.find(x => x.id === id) ?? r.find(x => x.media.some(m => m.id === id || m.sellable.some(s => s.id === id)))
   const load = () => api<Product[]>('/seller/products').then(r => { setAll(r); return r }, e => { setError(e.message); return [] as Product[] })
@@ -311,8 +406,8 @@ export function ProductEditorPage({ id }: { id?: string }) {
     </section>}
 
     {p && <section className="ed-media">
-      <div className="ed-mh"><h2>{t('2. Products')}</h2>{editing !== 'new' && <button type="button" className="btn primary" onClick={() => setEditing('new')}>+ {t('Add a product')}</button>}</div>
-      {editing === 'new' && <MediaForm product={p} onCancel={() => setEditing(null)} onSaved={mid => saved(mid, true)} />}
+      <div className="ed-mh"><h2>{t('2. Products')}</h2>{editing !== 'new' && <button type="button" className="btn primary" onClick={() => { setDup(undefined); setEditing('new') }}>+ {t('Add a product')}</button>}</div>
+      {editing === 'new' && <MediaForm key={dup?.id ?? 'new'} product={p} others={all ?? []} duplicate={dup} onCancel={() => { setEditing(null); setDup(undefined) }} onSaved={mid => { setDup(undefined); saved(mid, true) }} />}
       {!p.media.length && editing !== 'new' && <p className="empty">{t('No products yet. Add the first one: a radio station, a TV channel, a newspaper, a magazine, a website, a newsletter, a podcast or a social media account.')}</p>}
       {groups.map(c => { const rows = p.media.filter(m => m.channel === c)
         return <div key={c} className="pr-group">
@@ -326,11 +421,14 @@ export function ProductEditorPage({ id }: { id?: string }) {
                   <i className="pr-chev" aria-hidden><Ic d={isOpen ? 'M6 9l6 6 6-6' : 'M9 6l6 6-6 6'} size={16} /></i>
                   <img className="pr-cover" src={m.coverUrl ?? art(m.channel, 'card')} alt="" width={96} height={60} loading="lazy" />
                   <span className="pr-what"><b dir="auto">{productTitle(p, m)}</b>{m.description && <span className="small muted" dir="auto">{m.description}</span>}</span></button>
-                <span className="pr-price num">{m.defaultPrice ? money(m.defaultPrice) : '—'}<small>{t('default')}</small></span>
+                {/* a podcast with ad slots is priced by them: from the cheapest */}
+                {m.channel === 'podcast' && byProgramme ? <span className="pr-price num">{money(Math.min(...m.sellable.map(x => x.defaultPrice ?? x.startingPrice)))}<small>{t('from')}</small></span>
+                  : <span className="pr-price num">{m.defaultPrice ? money(m.defaultPrice) : '—'}<small>{t('default')}</small></span>}
                 <span className={`pt-pill ${s.open ? 'good' : 'mute'}`}>{s.text}</span>
                 <span className="pr-acts"><a className="btn sm" href={`/schedule?view=week&q=${encodeURIComponent(p.name)}`}>{t('Calendar')}</a>
                   {(one || m.sellable.length > 0) && <button type="button" className="btn primary sm" onClick={() => { setOpen(m.id); setListing(listing === m.id ? null : m.id) }}>{t('List')}</button>}
-                  <button type="button" className="btn sm" onClick={() => setEditing(m.id)}>{t('Edit')}</button></span>
+                  <button type="button" className="btn sm" onClick={() => setEditing(m.id)}>{t('Edit')}</button>
+                  <button type="button" className="btn sm" title={t('A new product with the same details. Change the name and what is different.')} onClick={() => { setDup(m); setEditing('new'); scrollTo({ top: 0, behavior: 'smooth' }) }}>{t('Duplicate')}</button></span>
               </div>
               {listing === m.id && m.sellable.length > 0 && <div className="ed-listnow"><ListingPanel products={[{ ...p, media: [m] }]} placementId={one?.id} onClose={() => setListing(null)} onDone={load} /></div>}
               {isOpen && <ProductSummary m={m} />}
@@ -341,7 +439,9 @@ export function ProductEditorPage({ id }: { id?: string }) {
                   <button type="button" className="btn" onClick={() => setProg(s.id)}>{t('Edit')}</button><button type="button" className="btn primary" onClick={() => setListing(`p-${s.id}`)}>{t('List')}</button></div>)}
                 {m.sellable.map(s => listing === `p-${s.id}` && <ListingPanel key={`l-${s.id}`} products={[p]} placementId={s.id} onClose={() => setListing(null)} onDone={load} />)}
               </div>}
-              {isOpen && byProgramme && <div className="ed-progs">
+              {isOpen && m.channel === 'podcast' && <AdSlots m={m} prog={prog} setProg={setProg} listing={listing} setListing={setListing} products={[p]}
+                onChanged={async (msg: string) => { await load(); setProg(null); setNote(msg) }} onError={setError} />}
+              {isOpen && byProgramme && m.channel !== 'podcast' && <div className="ed-progs">
                 <div className="ed-mh"><h3>{t('Programmes')}</h3>{prog !== `new-${m.id}` && <button type="button" className="btn" onClick={() => setProg(`new-${m.id}`)}>+ {t('Add a programme')}</button>}</div>
                 {!m.sellable.length && prog !== `new-${m.id}` && <p className="small muted">{t('Sold by programme, but no programme added yet.')}</p>}
                 {prog === `new-${m.id}` && <ProgrammeForm media={m} onCancel={() => setProg(null)} onSaved={async () => { await load(); setProg(null); setNote(t('Programme saved.')) }} />}

@@ -85,3 +85,10 @@
   .pr-acts { grid-column: 1 / -1; flex-wrap: wrap; }
 }
 .pr-row .ed-progs { border-radius: 0; background: var(--surface); }
+
+/* "Copy details from" (owner's fixes, 4 Dec) */
+.ed-copy { display: grid; gap: 10px; padding: 12px 14px; margin-bottom: 6px; border: 1px dashed var(--line-2); border-radius: 10px; background: var(--surface-2); }
+.ed-copy select { max-width: 420px; }
+.ed-copy-parts { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.ed-copy .row-flex { align-items: center; gap: 12px; }
+.ad-slot .btn.danger { color: var(--danger, #b42318); }

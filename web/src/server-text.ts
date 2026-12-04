@@ -8,6 +8,9 @@ import { AR } from './i18n-ar.js'
  * In a key, {} stands for a value the server fills in; the Arabic says where each one goes as {1}, {2}…
  */
 export const SERVER_AR: Record<string, string> = {
+  "Add the ad slot name.": "أضف اسم المساحة الإعلانية.",
+  "Add the ad slot price.": "أضف سعر المساحة الإعلانية.",
+  "The product to copy from was not found.": "لم يُعثر على المنتج المراد النسخ منه.",
   'This replacement is no longer on sale. Open Athena again for another.': 'لم يعد هذا البديل معروضًا للبيع. افتح أثينا مرة أخرى لبديل آخر.',
   "Enter a valid email.": "أدخل بريدًا إلكترونيًا صحيحًا.",
   "Enter a valid phone number.": "أدخل رقم هاتف صحيحًا.",
