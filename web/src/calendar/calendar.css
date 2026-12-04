@@ -890,3 +890,13 @@ label.side-h { display: block; }
 .cv-cell .cv-sales { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 8px; }
 .cv-cell .cv-sale { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; line-height: 16px; color: var(--text-muted); white-space: nowrap; }
 .cv-cell .cv-sale svg { width: 12px; height: 12px; flex: none; }
+
+/* Dark theme: the slot cards' tints were fixed light colours, so the theme's light text vanished on them.
+   Each media type keeps its own hue, as a dark tint with a lighter accent. */
+[data-theme="dark"] .cc-ev { --tint: #1c1c1f; --ink-t: #b9b7b2; }
+[data-theme="dark"] .cc-ev.f-tv { --tint: #1c1c1f; --ink-t: #b9b7b2; }
+[data-theme="dark"] .cc-ev.f-digital { --tint: #15203a; --ink-t: #8ab4ff; }
+[data-theme="dark"] .cc-ev.f-print { --tint: #12291f; --ink-t: #6fd3a3; }
+[data-theme="dark"] .cc-ev.f-radio { --tint: #241d17; --ink-t: #f0965c; }
+[data-theme="dark"] .cc-ev.f-podcast { --tint: #2a2315; --ink-t: #f2b650; }
+[data-theme="dark"] .cc-ev .cc-pill { background: rgba(255, 255, 255, .08); color: var(--text); border-color: rgba(255, 255, 255, .12); }
