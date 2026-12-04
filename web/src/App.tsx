@@ -77,7 +77,6 @@ const load_admin_Overview = () => import('./admin/Overview')
 const AccessPage = L(load_admin_Overview, 'AccessPage')
 const JoinPage = L(() => import('./Join'), 'JoinPage')
 const PrelaunchPage = L(() => import('./Prelaunch'), 'PrelaunchPage')
-const ConnectPage = L(() => import('./Connect'), 'ConnectPage')
 const RegistrationsPage = L(() => import('./admin/Registrations'), 'RegistrationsPage')
 const AdminOverview = L(load_admin_Overview, 'AdminOverview')
 const load_admin_Accounts = () => import('./admin/Accounts')
@@ -194,7 +193,7 @@ const GUEST: Routes = [...LEGAL,
   [/^\/directory\/([\w-]+)$/, id => <OutletPage id={id} />],
   [/^\/directory/, () => <DirectoryPage />],
 ]
-const routesFor = (role: string): Routes => [...LEGAL, [/^\/account$/, () => <MyAccountPage />], [/^\/connect$/, () => <ConnectPage />], ...(role === 'seller' ? SELLER : role === 'admin' || role === 'founder' ? ADMIN(role === 'founder') : BUYER)]
+const routesFor = (role: string): Routes => [...LEGAL, [/^\/account$/, () => <MyAccountPage />], ...(role === 'seller' ? SELLER : role === 'admin' || role === 'founder' ? ADMIN(role === 'founder') : BUYER)]
 /** An address that moved: go to the new one without leaving the old one in the history. */
 // (a tick later: on a first load this runs before the app has started listening for address changes)
 function Moved({ to }: { to: string }) { useEffect(() => { const k = setTimeout(() => navigate(to, true), 0); return () => clearTimeout(k) }, [to]); return null }
@@ -307,8 +306,6 @@ export function App({ initialMe, initialSoon }: { initialMe?: Me | null; initial
   if (me === null) {
     const path = hash || '/'
     if (soon === undefined) return null
-    // an AI app asking to connect (Nashr's MCP connector): sign in first, then straight back to the consent page
-    if (path === '/connect') { rememberPlace(); return <Login onIn={signedIn} note="Sign in to Nashr to connect the AI app. You'll come straight back." /> }
     // the team still signs in (and resets a password) at their usual addresses; everything else is the Coming soon page
     // before release: the owner's landing page, with a real request for access (signing in opens the whole site)
     if (soon && path !== '/sign-in' && path !== '/forgot' && !LEGAL.some(([re]) => re.test(path))) return <Suspense fallback={null}><PrelaunchPage /></Suspense>
@@ -332,8 +329,6 @@ export function App({ initialMe, initialSoon }: { initialMe?: Me | null; initial
   const home = staff ? '/admin' : seller ? '/home' : '/dashboard'
   const path = hash === '/' ? home : hash
   if (path === '/sign-in' || path === '/request-access' || path === '/forgot') { queueMicrotask(() => navigate(home, true)); return null }
-  // the AI app consent page stands alone, like a sign-in page
-  if (path === '/connect') return <Suspense fallback={null}><ConnectPage /></Suspense>
 
   const nav = NAV[staff ? 'admin' : seller ? 'seller' : 'buyer']
   const initials = me.company.name.split(' ').map(w => w[0]).slice(0, 2).join('')

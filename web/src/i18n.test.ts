@@ -61,8 +61,7 @@ describe('Arabic', () => {
       return s.slice(i, j - 1) }
     const prose = (x: string) => / /.test(x) && /[A-Za-z]{3}/.test(x) && !/^(select|insert|update|delete|with) /i.test(x)
     const found = new Set<string>()
-    // the MCP connector's tool descriptions and protocol replies are read by AI apps, in English
-    for (const f of files(SERVER).filter(f => !/seed|\/test\/|\/mcp\/(tools|mcp)\.ts$/.test(f))) {
+    for (const f of files(SERVER).filter(f => !/seed|\/test\//.test(f))) {
       const s = readFileSync(f, 'utf8')
       // Errors, brief checks and timeline notes: every literal in the call.
       for (const m of s.matchAll(/new (?:MarketError|StripeError)\(|\bfail\(\s*\d+\s*,|\bout\.push\(|\btransition\(/g))

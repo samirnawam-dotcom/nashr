@@ -1097,21 +1097,3 @@ main.legal .table-wrap.card > .table { min-width: 100%; }
 .bc-media { width: min(100%, 360px); }
 /* the bid drawer: nothing is sent until the brief and creative are complete */
 .bd-need { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--amber-1); color: var(--amber); }
-
-/* AI apps (Nashr's MCP connector): the consent page and the account list */
-.connect { min-height: 100vh; display: grid; place-items: center; padding: 32px 16px; background: var(--bg); }
-.connect-card { width: 100%; max-width: 520px; display: grid; gap: 14px; }
-.connect-card h1 { font: 600 22px/1.25 var(--display); letter-spacing: -.015em; margin: 10px 0 0; }
-.connect-card > p { margin: 0; }
-.connect-list { list-style: none; margin: 4px 0; padding: 0; border-top: 1px solid var(--line); }
-.connect-list li { display: grid; gap: 2px; padding-block: 12px; padding-inline: 30px 0; border-bottom: 1px solid var(--line); position: relative; }
-.connect-list li > span { color: var(--slate); font-size: 14px; }
-.connect-list li::before { position: absolute; inset-inline-start: 4px; top: 12px; font-weight: 700; }
-.connect-list li.yes::before { content: "✓"; color: var(--ink); }
-.connect-list li.no::before { content: "✕"; color: var(--faint); }
-.connect-list li.off::before { content: "–"; color: var(--faint); }
-.connect-list li:has(.switch) { padding-inline-start: 0; }
-.connect-list li:has(.switch)::before { content: none; }
-.ai-apps { list-style: none; margin: 0; padding: 0; }
-.ai-apps li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
-#mcp-url { flex: 1; min-width: 0; }
