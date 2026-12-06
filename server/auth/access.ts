@@ -38,6 +38,9 @@ export async function issueInvite(db: Db, userId: string, at: Date) {
 export async function approveAccess(db: Db, requestId: string, actor: string, at: Date) {
   const r = await one(db, `select * from access_requests where id = $1 for update`, [requestId])
   if (!['pending', 'info'].includes(r.status)) throw new MarketError('This request has already been decided.')
+  // the same person asked twice, or was invited another way: one account per email, so say what to do instead of failing
+  if ((await db.query(`select 1 from users where lower(email) = lower($1)`, [r.email])).rowCount)
+    throw new MarketError(`${r.email} already has a Nashr account. Find them under Users to send a new invite link, and reject this request as a duplicate.`)
   const type = r.company_type === 'media_outlet' ? 'publisher' : 'buyer'
   const company = await one(db, `insert into companies (name, type) values ($1, $2) returning id`, [r.company, type])
   // the person who asked to join is the company's first team manager

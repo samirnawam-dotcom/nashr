@@ -107,6 +107,12 @@ describe('invite-only access (scenario 14)', () => {
     expect((await call(admin, 'GET', '/api/admin/access-requests')).json().find((r: any) => r.id === id).invite_pending).toBe(false)
     expect((await call(admin, 'POST', `/api/admin/access-requests/${id}/invite`)).json().error).toMatch('already set their password')
     expect((await call(buyerA, 'POST', `/api/admin/access-requests/${id}/invite`)).statusCode).toBe(403)
+    // the same person asks again: approving the second request explains, instead of failing
+    const again = (await call(null, 'POST', '/api/access-requests', { name: 'Huda', email: 'HUDA@brandco.ae', phone: '+971501112222', role: 'Buyer', company: 'Brand Co', companyType: 'brand' })).json().id
+    const r = await call(admin, 'POST', `/api/admin/access-requests/${again}/approve`)
+    expect(r.statusCode).toBe(400)
+    expect(r.json().error).toBe('huda@brandco.ae already has a Nashr account. Find them under Users to send a new invite link, and reject this request as a duplicate.')
+    expect((await call(admin, 'POST', `/api/admin/access-requests/${again}/decide`, { decision: 'rejected', reason: 'Duplicate request.' })).statusCode).toBe(200)
   })
 
   test('for testing, STAFF_TWO_STEP=off lets staff sign in and accept invites with a password only; the wrong password still fails', async () => {

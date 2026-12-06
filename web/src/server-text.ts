@@ -8,6 +8,7 @@ import { AR } from './i18n-ar.js'
  * In a key, {} stands for a value the server fills in; the Arabic says where each one goes as {1}, {2}…
  */
 export const SERVER_AR: Record<string, string> = {
+  "{} already has a Nashr account. Find them under Users to send a new invite link, and reject this request as a duplicate.": "لدى {1} حساب في نشر بالفعل. ابحث عنه في المستخدمين لإرسال رابط دعوة جديد، وارفض هذا الطلب لأنه مكرر.",
   "Add the ad slot name.": "أضف اسم المساحة الإعلانية.",
   "Add the ad slot price.": "أضف سعر المساحة الإعلانية.",
   "The product to copy from was not found.": "لم يُعثر على المنتج المراد النسخ منه.",
