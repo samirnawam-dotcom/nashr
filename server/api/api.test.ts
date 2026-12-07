@@ -75,9 +75,12 @@ beforeEach(async () => {
 })
 
 describe('invite-only access (scenario 14)', () => {
-  test('free emails are refused; business emails reach the admin', async () => {
+  test('personal emails are welcome (freelance buyers); requests reach the admin', async () => {
     const body = { name: 'Huda', phone: '+971501112222', role: 'Media buyer', company: 'Brand Co', companyType: 'brand' }
-    expect((await call(null, 'POST', '/api/access-requests', { ...body, email: 'huda@gmail.com' })).json().error).toMatch('business email')
+    // Gmail and the like are accepted (owner, 7 Dec); the landing page's form sends no phone, and a message
+    const g = await call(null, 'POST', '/api/access-requests', { name: 'Rana', email: 'rana@gmail.com', company: 'Rana Media', companyType: 'brand', message: 'Freelance buyer.' })
+    expect(g.statusCode).toBe(200)
+    expect((await pool.query(`select phone, message from access_requests where id = $1`, [g.json().id])).rows[0]).toEqual({ phone: null, message: 'Freelance buyer.' })
     expect((await call(null, 'POST', '/api/access-requests', { ...body, email: 'huda@brandco.ae' })).statusCode).toBe(200)
     // five fields only: anything else is dropped before it reaches the database
     expect((await call(null, 'POST', '/api/access-requests', { ...body, email: 'x@brandco.ae', status: 'approved' })).statusCode).toBe(200)
@@ -95,6 +98,41 @@ describe('invite-only access (scenario 14)', () => {
     expect((await call(null, 'POST', '/api/auth/invite', { token, password: PASS, acceptTerms: true })).json().error).toMatch('expired')
     expect((await call(null, 'POST', '/api/auth/login', { email: 'huda@brandco.ae', password: 'wrong password!!' })).json().error).toBe('Email or password is not right.')
     expect((await call(null, 'POST', '/api/auth/login', { email: 'omar@nashr.ae', password: PASS })).json().error).toMatch('authenticator')
+  })
+
+  test("staff fix an account made with the wrong type; test-mode payouts; a suspended, unused account can be approved again (owner, 7 Dec)", async () => {
+    const body = { name: 'Sami', email: 'sami@radio.ae', role: 'Sales', company: 'Sami Radio', companyType: 'brand' }
+    const first = (await call(null, 'POST', '/api/access-requests', body)).json().id
+    const ok = (await call(admin, 'POST', `/api/admin/access-requests/${first}/approve`)).json()
+    let c = (await call(admin, 'GET', `/api/admin/companies/${ok.companyId}`)).json()
+    expect(c).toMatchObject({ type: 'buyer', canChangeType: true, paymentsTestMode: true })
+    // approved as a buyer by mistake: staff switch it, with a reason; the person's role follows
+    expect((await call(admin, 'POST', `/api/admin/companies/${ok.companyId}/type`, { type: 'publisher' })).statusCode).toBe(400) // a reason is required
+    expect((await call(buyerA, 'POST', `/api/admin/companies/${ok.companyId}/type`, { type: 'publisher', reason: 'Mistake' })).statusCode).toBe(403)
+    expect((await call(admin, 'POST', `/api/admin/companies/${ok.companyId}/type`, { type: 'publisher', reason: 'Approved as a buyer by mistake' })).statusCode).toBe(200)
+    c = (await call(admin, 'GET', `/api/admin/companies/${ok.companyId}`)).json()
+    expect(c).toMatchObject({ type: 'publisher', payoutsEnabled: true }) // test mode: they can list straight away
+    expect(c.users[0].role).toBe('seller')
+    // an account with activity keeps its type
+    expect((await call(admin, 'POST', `/api/admin/companies/${buyerA.companyId}/type`, { type: 'publisher', reason: 'x'.repeat(5) })).statusCode).toBe(200) // no bids yet: allowed
+    await call(admin, 'POST', `/api/admin/companies/${buyerA.companyId}/type`, { type: 'buyer', reason: 'Back again' })
+    const sellerC = sellerX.companyId // has a slot on sale
+    expect((await call(admin, 'POST', `/api/admin/companies/${sellerC}/type`, { type: 'buyer', reason: 'Testing' })).json().error).toMatch('cannot change')
+    // test-mode payouts for a publisher that has none
+    await pool.query(`update companies set payouts_enabled = false where id = $1`, [sellerC])
+    expect((await call(admin, 'POST', `/api/admin/companies/${sellerC}/test-payouts`, {})).statusCode).toBe(200)
+    expect((await pool.query(`select payouts_enabled from companies where id = $1`, [sellerC])).rows[0].payouts_enabled).toBe(true)
+
+    // suspended and unused: a new request for the same email is approved, reusing the account with the requested type
+    const u = (await pool.query(`select id from users where email = 'sami@radio.ae'`)).rows[0].id
+    expect((await call(null, 'POST', '/api/auth/invite', { token: ok.inviteLink.split('#')[1], password: PASS, acceptTerms: true })).statusCode).toBe(200)
+    expect((await call(admin, 'POST', `/api/admin/users/${u}/status`, { status: 'suspended', reason: 'Wrong type' })).statusCode).toBe(200)
+    const again = (await call(null, 'POST', '/api/access-requests', { ...body, company: 'Sami FM', companyType: 'brand' })).json().id
+    const re = (await call(admin, 'POST', `/api/admin/access-requests/${again}/approve`)).json()
+    expect(re.companyId).toBe(ok.companyId)
+    expect((await pool.query(`select c.name, c.type, u.status, u.role from users u join companies c on c.id = u.company_id where u.id = $1`, [u])).rows[0])
+      .toEqual({ name: 'Sami FM', type: 'buyer', status: 'invited', role: 'buyer' })
+    expect((await call(null, 'POST', '/api/auth/invite', { token: re.inviteLink.split('#')[1], password: PASS, acceptTerms: true })).statusCode).toBe(200)
   })
 
   test('a lost invite link can be replaced until the person signs up; the old link stops working', async () => {
@@ -391,6 +429,8 @@ describe('buyer screens', () => {
 describe('seller screens', () => {
   test('onboarding: outlet, payout account, tax details, first placement, live', async () => {
     const z = await member('Pearl Radio', 'sales@pearl.ae', 'media_outlet')
+    // with Stripe connected a publisher starts unverified (in test mode they start ready); this checks the live-payments gate
+    await pool.query(`update companies set payouts_enabled = false where id = $1`, [z.companyId])
     expect((await call(z, 'GET', '/api/seller/overview')).json().onboarding).toEqual({ outlet: false, payouts: false, tax: false, placement: false, live: false })
     expect((await call(z, 'POST', '/api/seller/outlets', { name: 'Pearl FM', channel: 'radio', description: 'Call 050 123 4567' })).json().error).toMatch('not allowed')
     const outletId = (await call(z, 'POST', '/api/seller/outlets', { name: 'Pearl FM', channel: 'radio', sectors: ['Retail', 'Pets'] })).json().id

@@ -251,7 +251,7 @@ export function OutletPage({ id }: { id: string }) {
   return (
     <main className="narrow wide">
       <p className="small"><a href="/directory">{t("Directory")}</a> {isAr ? '‹' : '›'} {o.name}</p>
-      <div className="profile-cover" aria-hidden><img fetchPriority="high" src={o.coverUrl ?? art(o.channels[0])} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = `/brand/${o.channels[0]}-wide.jpg` }} width={1600} height={500} alt="" decoding="async" /></div>
+      {/* no cover banner on the outlet page (owner, 7 Dec): the name, logo and products come first */}
       <div className="profile-h">
         <Logo o={o} size={64} />
         <div><h1>{o.name}</h1>{o.nameAr && <p className="profile-ar" lang="ar" dir="rtl">{o.nameAr}</p>}

@@ -8,20 +8,25 @@ import { queueResetEmail } from '../core/mail.js'
 import { MarketError } from '../marketplace/market.js'
 import { checkTotp, totpStep, hashPassword, newTotpSecret, randomToken, sha256, verifyPassword } from './crypto.js'
 
-// Business emails only (brief section 2).
-const FREE_EMAIL = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'yahoo.com', 'ymail.com',
-  'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com', 'gmx.com', 'mail.com', 'zoho.com', 'yandex.com'])
-const domain = (email: string) => email.split('@')[1]?.toLowerCase() ?? ''
 const STAFF = ['admin', 'founder']
+/** No payment provider connected (the demo and tests on nashr.pro): payouts are simulated, so publishers need no bank step. */
+export const paymentsInTestMode = () => !process.env.STRIPE_SECRET_KEY
+/** Anything a company has done that changing or reusing it would lose: bookings either side, bids, or products. */
+export async function companyHasActivity(db: Db, companyId: string) {
+  return !!(await db.query(`select 1 where exists (select 1 from deals where buyer_id = $1 or seller_id = $1)
+    or exists (select 1 from bids where buyer_id = $1) or exists (select 1 from outlets where company_id = $1 and not archived)
+    or exists (select 1 from products where company_id = $1 and not archived)`, [companyId])).rowCount
+}
 const INVITE_DAYS = 7, SESSION_HOURS = 12
 
-export type AccessRequest = { name: string; email: string; phone: string; role: string; company: string; companyType: 'brand' | 'agency' | 'media_outlet' }
+export type AccessRequest = { name: string; email: string; phone?: string | null; role: string; company: string; companyType: 'brand' | 'agency' | 'media_outlet'; message?: string | null }
 
 export async function requestAccess(db: Db, r: AccessRequest, at: Date) {
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email)) throw new MarketError('Enter a valid work email.')
-  if (FREE_EMAIL.has(domain(r.email))) throw new MarketError('Please use your business email. Free email addresses are not accepted.')
-  const row = await one(db, `insert into access_requests (name, email, phone, role, company, company_type, created_at)
-                             values ($1, $2, $3, $4, $5, $6, $7) returning id`, [r.name, r.email.toLowerCase(), r.phone, r.role, r.company, r.companyType, at])
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email)) throw new MarketError('Enter a valid email.')
+  // personal addresses (Gmail, Outlook…) are welcome: freelance media buyers use them (owner, 7 Dec)
+  const message = (r.message ?? '').trim() || null
+  const row = await one(db, `insert into access_requests (name, email, phone, role, company, company_type, created_at, message)
+                             values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`, [r.name, r.email.toLowerCase(), (r.phone ?? '').trim() || null, r.role ?? '', r.company, r.companyType, at, message])
   for (const admin of (await db.query(`select distinct company_id from users where role in ('admin', 'founder')`)).rows)
     await notify(db, admin.company_id, 'access.requested', null, { company: r.company }, at)
   await queueAccessRequestEmails(db, r, at) // and the owner's inboxes, so a request is seen at once
@@ -38,14 +43,30 @@ export async function issueInvite(db: Db, userId: string, at: Date) {
 export async function approveAccess(db: Db, requestId: string, actor: string, at: Date) {
   const r = await one(db, `select * from access_requests where id = $1 for update`, [requestId])
   if (!['pending', 'info'].includes(r.status)) throw new MarketError('This request has already been decided.')
-  // the same person asked twice, or was invited another way: one account per email, so say what to do instead of failing
-  if ((await db.query(`select 1 from users where lower(email) = lower($1)`, [r.email])).rowCount)
-    throw new MarketError(`${r.email} already has a Nashr account. Find them under Users to send a new invite link, and reject this request as a duplicate.`)
   const type = r.company_type === 'media_outlet' ? 'publisher' : 'buyer'
+  // one account per email. A suspended account that never did anything (made by mistake, say a publisher given a buyer account)
+  // is reused for this request: its company takes the requested name and type, and the person gets a fresh invite (owner, 7 Dec).
+  const old = (await db.query(`select u.id, u.status, u.role, u.company_id from users u where lower(u.email) = lower($1)`, [r.email])).rows[0]
+  if (old) {
+    if (old.status !== 'suspended' || !['buyer', 'seller'].includes(old.role))
+      throw new MarketError(`${r.email} already has a Nashr account. Find them under Users to send a new invite link, and reject this request as a duplicate.`)
+    if (await companyHasActivity(db, old.company_id))
+      throw new MarketError(`${r.email} belongs to a suspended account with bookings, bids or listings. Reactivate it under Users instead.`)
+    await db.query(`update companies set name = $2, type = $3 where id = $1`, [old.company_id, r.company, type])
+    await db.query(`update users set name = $2, phone = $3, role = $4, status = 'invited', password_hash = null, totp_enabled = false, totp_secret = null where id = $1`,
+      [old.id, r.name, r.phone, type === 'publisher' ? 'seller' : 'buyer'])
+    await db.query(`delete from sessions where user_id = $1`, [old.id])
+    if (type === 'publisher' && paymentsInTestMode()) await db.query(`update companies set payouts_enabled = true where id = $1`, [old.company_id])
+    await db.query(`update access_requests set status = 'approved', decided_at = $2, decided_by = $3 where id = $1`, [r.id, at, actor])
+    await audit(db, actor, 'access.approved', 'access_request', r.id, { company: r.company, reusedSuspendedAccount: old.company_id }, at)
+    return { companyId: old.company_id as string, userId: old.id as string, inviteToken: await issueInvite(db, old.id, at) }
+  }
   const company = await one(db, `insert into companies (name, type) values ($1, $2) returning id`, [r.company, type])
   // the person who asked to join is the company's first team manager
   const user = await one(db, `insert into users (company_id, email, name, phone, role, created_at, can_manage) values ($1, $2, $3, $4, $5, $6, true) returning id`,
     [company.id, r.email, r.name, r.phone, type === 'publisher' ? 'seller' : 'buyer', at])
+  // test mode (no payment provider connected): a publisher can list straight away; with Stripe, they verify their bank there first
+  if (type === 'publisher' && paymentsInTestMode()) await db.query(`update companies set payouts_enabled = true where id = $1`, [company.id])
   await db.query(`update access_requests set status = 'approved', decided_at = $2, decided_by = $3 where id = $1`, [r.id, at, actor])
   await audit(db, actor, 'access.approved', 'access_request', r.id, { company: r.company }, at)
   return { companyId: company.id as string, userId: user.id as string, inviteToken: await issueInvite(db, user.id, at) }

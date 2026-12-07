@@ -39,12 +39,13 @@ type Detail = Omit<C, 'users' | 'suspended' | 'gmv' | 'commissionBp'> & { provid
   users: { id: string; name: string; email: string; phone: string | null; role: string; status: string; twoFactor: boolean; createdAt: string; resetRequested?: boolean }[]
   outlets: { id: string; name: string; channel: string; sectors: string[]; logoUrl: string | null }[]
   deals: { id: string; ref: string; status: string; amount: number; createdAt: string; label: string; outlet: string }[]
-  commissionHistory: { bp: number; from: string; by: string }[] }
+  commissionHistory: { bp: number; from: string; by: string }[]; canChangeType: boolean; paymentsTestMode: boolean }
 
 export function AccountPage({ id, isFounder }: { id: string; isFounder: boolean }) {
   const { data: c, error, load } = useLoad<Detail>(`/admin/companies/${id}`)
   const { act, busy, msg } = useAct(load)
   const [rate, setRate] = useState(''), [reset, setReset] = useState<Record<string, string>>({})
+  const [typeWhy, setTypeWhy] = useState('') // changing buyer <-> publisher needs a reason, kept in the audit log
   // Sign in as one user to help them: a reason first; the session then is that user for an hour.
   const [asUser, setAsUser] = useState<string | null>(null), [why, setWhy] = useState(''), [asError, setAsError] = useState('')
   async function signInAs(u: { id: string; role: string }) {
@@ -60,10 +61,19 @@ export function AccountPage({ id, isFounder }: { id: string; isFounder: boolean 
       <div className="profile-h"><div><h1>{c.name}</h1><p className="muted">{c.type === 'buyer' ? t('Buyer') : t("Publisher")} · {t('joined {date}', { date: date(c.createdAt) })}</p></div><div className="spacer" />
         <button className="btn" onClick={viewAs}>{t("View as this account (read only)")}</button></div>
       {msg}
+      {c.canChangeType && <section className="card pad section form">
+        <h2>{t('Account type')}</h2>
+        <p className="muted">{t('This account has no bookings, bids or products yet, so it can still switch between buyer and publisher. Its people sign in again to see the other side.')}</p>
+        <div className="field"><label htmlFor="type-why">{t('Reason')}</label><input id="type-why" dir="auto" maxLength={500} value={typeWhy} onChange={e => setTypeWhy(e.target.value)} placeholder={t('For example: approved as a buyer by mistake')} /></div>
+        <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || typeWhy.trim().length < 3}
+          onClick={() => act('POST', `/admin/companies/${c.id}/type`, { type: c.type === 'buyer' ? 'publisher' : 'buyer', reason: typeWhy.trim() }, c.type === 'buyer' ? t('Changed to a publisher account.') : t('Changed to a buyer account.')).then(() => setTypeWhy(''))}>
+          {c.type === 'buyer' ? t('Change to a publisher account') : t('Change to a buyer account')}</button>
+      </section>}
       {c.type === 'publisher' && <section className="card pad section">
         <h2>{t("Publisher")}</h2>
         <dl className="kv">
-          <dt>{t("Payout account")}</dt><dd>{c.payoutsEnabled ? <span className="lead">{t("Verified")}</span> : <span className="soon">{t("Not verified")}</span>}{c.providerAccount && <span className="mono muted"> · {c.providerAccount}</span>}</dd>
+          <dt>{t("Payout account")}</dt><dd>{c.payoutsEnabled ? <span className="lead">{t("Verified")}</span> : <span className="soon">{t("Not verified")}</span>}{c.providerAccount && <span className="mono muted"> · {c.providerAccount}</span>}
+            {!c.payoutsEnabled && c.paymentsTestMode && <> <button className="btn sm" disabled={busy} onClick={() => act('POST', `/admin/companies/${c.id}/test-payouts`, {}, t('Payouts switched on (test mode). They can list and sell now.'))}>{t('Switch payouts on (test mode)')}</button></>}</dd>
           <dt>{t("VAT")}</dt><dd>{c.vatRegistered ? `${t('Registered')} · ${t('TRN {trn}', { trn: c.trn ?? t('missing') })}` : t('Not registered')}</dd>
           <dt>{t("Tax invoices")}</dt><dd>{c.invoiceMode === 'generate' ? t('Nashr issues them on their behalf') : t('They upload their own')}</dd>
           <dt>{t("Released, not yet paid out")}</dt><dd className="num">{money(c.balance!.payable)}</dd>

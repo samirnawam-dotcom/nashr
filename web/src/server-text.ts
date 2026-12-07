@@ -8,6 +8,9 @@ import { AR } from './i18n-ar.js'
  * In a key, {} stands for a value the server fills in; the Arabic says where each one goes as {1}, {2}…
  */
 export const SERVER_AR: Record<string, string> = {
+  "This account already has bookings, bids or products, so its type cannot change.": "لهذا الحساب حجوزات أو مزايدات أو منتجات، لذا لا يمكن تغيير نوعه.",
+  "Payouts are verified by the payment provider. The publisher connects their bank from their profile.": "يتحقق مزوّد الدفع من حساب التحويلات. يربط الناشر حسابه البنكي من ملفه.",
+  "{} belongs to a suspended account with bookings, bids or listings. Reactivate it under Users instead.": "{1} يخص حسابًا موقوفًا لديه حجوزات أو مزايدات أو مساحات معروضة. أعد تفعيله من المستخدمين بدلًا من ذلك.",
   "{} already has a Nashr account. Find them under Users to send a new invite link, and reject this request as a duplicate.": "لدى {1} حساب في نشر بالفعل. ابحث عنه في المستخدمين لإرسال رابط دعوة جديد، وارفض هذا الطلب لأنه مكرر.",
   "Add the ad slot name.": "أضف اسم المساحة الإعلانية.",
   "Add the ad slot price.": "أضف سعر المساحة الإعلانية.",

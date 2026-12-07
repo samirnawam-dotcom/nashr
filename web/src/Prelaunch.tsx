@@ -5,22 +5,14 @@ import { Logo } from './Logo'
 import './prelaunch.css'
 
 /*
- * The page visitors see before release (owner's "Nashr landing page", wording from Home3): what Nashr is, the audiences
- * it reaches, what changes, and "Let's talk". The form is a real request for access (Access, for Nashr's team to
- * approve): once approved the person gets an invitation, signs in, and sees the whole site.
+ * The page visitors see before release (owner's landing page, 7 Dec), in Nashr's own style: black, white, hairlines. A live
+ * auction card shows what Nashr is; "Let's talk" is a real request for access (Access, for Nashr's team to approve): once
+ * approved the person gets an invitation, signs in, and sees the whole site.
  */
-const REACH: [string, string, string][] = [
-  ['I', 'Drivers', 'Drive-time radio'],
-  ['II', 'Commuters', 'Roadside and street outdoor'],
-  ['III', 'Readers', 'Newspapers and magazines'],
-  ['IV', 'Online', 'Publishers’ own sites'],
-  ['V', 'The room', 'Events and sponsorships'],
-]
-const CHANGES: [string, string, string][] = [
-  ['I', 'Live calendars', 'Every outlet’s openings, as they open.'],
-  ['II', 'Paid on proof', 'Buyers pay for what runs. Outlets are paid when it does.'],
-  ['III', 'Reach you can trust', 'Every audience figure labelled, audited or reported.'],
-  ['IV', 'One booking', 'Many outlets. One brief, one booking, one invoice.'],
+const FEATURES: [string, string, string][] = [
+  ['M13 2 4 14h7l-1 8 9-12h-7z', 'Live slots', 'Bid on real inventory, in real time.'],
+  ['M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1', 'AI-assisted buying', 'Optimize with AI, reach the right customers.'],
+  ['M12 3 3 8l9 5 9-5zM3 13l9 5 9-5', 'Direct publisher data', 'Real-time slots from verified media outlets.'],
 ]
 
 export function PrelaunchPage() {
@@ -32,76 +24,96 @@ export function PrelaunchPage() {
       <nav className="pl-nav" aria-label={t('Menu')}>
         <LangSwitch className="pl-lang" />
         <a href="/sign-in" className="pl-signin">{t('Sign in')}</a>
-        <a href="#request" className="pl-cta">{t('Let’s talk')}</a>
       </nav>
     </header>
 
     <main>
-      <div className="pl-rule"><span dir="ltr">N° 01</span><span>{t('The marketplace for premium media buying')}</span><span>{t('UAE')}</span></div>
-
-      <section className="pl-hero" aria-label={t('Nashr')}>
-        <h1 lang="en" dir="ltr">media moves differently here.</h1>
-        <p className="pl-h1-ar" lang="ar" dir="rtl" aria-hidden={!isAr || undefined}>الإعلام يتحرّك بشكلٍ مختلف هنا</p>
+      <section className="pl-hero" aria-labelledby="pl-h1">
+        <div className="pl-hero-text">
+          <h1 id="pl-h1">{t('Your next campaign starts here')}</h1>
+          <p className="pl-sub">{t('A smarter way to invest in premium media.')}</p>
+        </div>
+        <AuctionCard />
       </section>
 
-      <section className="pl-buy" aria-labelledby="pl-buy-h">
-        <h2 id="pl-buy-h" className="pl-label-h">{t('Reach programmatic can’t buy')}</h2>
-        <div className="pl-buy-grid">{REACH.map(([n, k, d]) => <div key={n}><span className="pl-kicker">{n}</span><b className="pl-reach">{t(k)}</b><p>{t(d)}</p></div>)}</div>
-      </section>
-
-      <section className="pl-changes" aria-labelledby="pl-changes-h">
-        <div className="pl-label"><h2 id="pl-changes-h">{t('What changes')}</h2><span>{t('For buyers and media outlets')}</span></div>
-        {CHANGES.map(([n, w, d]) => <div key={n} className="pl-step">
-          <span className="pl-n" aria-hidden>{n}</span>
-          <b className="pl-word">{t(w)}{n === 'I' && <i className="pl-dot" aria-hidden />}</b>
-          <p className="pl-step-d">{t(d)}</p>
-        </div>)}
-      </section>
+      <ul className="pl-feats">{FEATURES.map(([d, title, line]) => <li key={title}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>
+        <span><b>{t(title)}</b><span>{t(line)}</span></span></li>)}</ul>
 
       <RequestForm />
     </main>
 
     <footer className="pl-foot">
-      <nav className="pl-foot-links" aria-label={t('Nashr')}>
-        <a href="#request">{t('Let’s talk')}</a><a href="/privacy">{t('Privacy')}</a><a href="/terms">{t('Terms')}</a>
-      </nav>
-      <div className="pl-foot-end"><span dir="ltr">© Nashr {new Date().getFullYear()}</span><span lang="ar" dir="rtl">نشر</span></div>
+      <div className="pl-foot-main">
+        <div><Logo href="/" height={20} /><p>{t('A smarter way to invest in premium media.')}</p></div>
+        <nav aria-label={t('Legal')}><span className="pl-foot-h">{t('Legal')}</span><a href="/privacy">{t('Privacy Policy')}</a><a href="/terms">{t('Terms of Service')}</a></nav>
+      </div>
+      <p className="pl-copy">© {new Date().getFullYear()} Nashr. {t('All rights reserved.')}</p>
     </footer>
   </div>
 }
 
-/** "Let's talk": who they are, name, company, work email and phone; Nashr's team approves and emails an invitation. */
+/** What a live listing looks like: a homepage takeover at auction, its clock running down. (An illustration, not a real listing.) */
+function AuctionCard() {
+  const [left, setLeft] = useState(134) // seconds: 00:02:14
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const k = setInterval(() => setLeft(s => s > 1 ? s - 1 : 134), 1000)
+    return () => clearInterval(k)
+  }, [])
+  const clock = [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60].map(n => String(n).padStart(2, '0')).join(':')
+  return <div className="pl-stack" aria-label={t('A live auction on Nashr')} role="img">
+    <div className="pl-card pl-card-3" aria-hidden /><div className="pl-card pl-card-2" aria-hidden />
+    <div className="pl-card pl-card-1" aria-hidden>
+      <img src="/brand/digital-card.jpg" alt="" width={140} height={120} />
+      <div className="pl-card-what">
+        <span className="pl-card-brand"><i>HL</i>Harbor Ledger</span>
+        <span className="pl-card-name">{t('Homepage Takeover')}</span>
+        <span className="pl-live"><i />{t('Live Auction')}</span>
+      </div>
+      <div className="pl-card-nums">
+        <span className="pl-k">{t('Ends in')}</span><b className="num" dir="ltr">{clock}</b>
+        <span className="pl-k">{t('Current Bid')}</span><b className="num" dir="ltr"><small>AED</small> 35,000</b>
+      </div>
+    </div>
+  </div>
+}
+
+/** "Let's talk": name, email, company and a message; Nashr's team reviews it and emails an invitation. */
 function RequestForm() {
   const [side, setSide] = useState<'brand' | 'media_outlet'>('brand')
-  const [f, setF] = useState({ name: '', company: '', email: '', phone: '' })
+  const [f, setF] = useState({ name: '', email: '', company: '', message: '' })
   const [sent, setSent] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setError(''); setBusy(true)
-    try { await api('/access-requests', { method: 'POST', body: { ...f, companyType: side } }); setSent(true) }
+    try { await api('/access-requests', { method: 'POST', body: { ...f, message: f.message.trim() || undefined, companyType: side } }); setSent(true) }
     catch (err: any) { setError(err.message) }
     finally { setBusy(false) }
   }
-  return <section className="pl-join" id="request" aria-labelledby="pl-join-h">
-    <div className="pl-join-text">
-      <h2 id="pl-join-h">{sent ? t('Request sent.') : t('Let’s talk')}</h2>
-      {sent && <p>{t("Thanks. Nashr's team reviews every request and will email you an invite link once approved.")}</p>}
-    </div>
-    {!sent && <form className="pl-form" onSubmit={submit}>
-      <div className="pl-field"><span className="pl-kicker" id="pl-iam">{t('I am')}</span>
-        <div className="pl-tabs" role="radiogroup" aria-labelledby="pl-iam">
-          {([['brand', t('Buyer')], ['media_outlet', t('Media outlet')]] as const).map(([v, l]) =>
-            <button key={v} type="button" role="radio" aria-checked={side === v} className={side === v ? 'on' : ''} onClick={() => setSide(v)}>{l}</button>)}
-        </div></div>
-      <div className="pl-pair">
-        <label className="pl-field"><span className="pl-kicker">{t('Name')}</span><input required autoComplete="name" value={f.name} onChange={set('name')} /></label>
-        <label className="pl-field"><span className="pl-kicker">{t('Company')}</span><input required autoComplete="organization" value={f.company} onChange={set('company')} /></label>
-        <label className="pl-field"><span className="pl-kicker">{t('Work email')}</span>
-          <input type="email" dir="ltr" required autoComplete="email" inputMode="email" value={f.email} onChange={set('email')} /></label>
-        <label className="pl-field"><span className="pl-kicker">{t('Phone')}</span><input type="tel" dir="ltr" required autoComplete="tel" inputMode="tel" value={f.phone} onChange={set('phone')} /></label>
+  return <section className="pl-talk" id="request" aria-labelledby="pl-talk-h">
+    <div className="pl-talk-in">
+      <div className="pl-talk-text">
+        <h2 id="pl-talk-h">{sent ? t('Thank you.') : t("Let's talk.")}</h2>
+        {sent ? <p>{t("Nashr's team reviews every request and will email you an invite link once approved.")}</p>
+          : <><p>{t('Explore how the Nashr marketplace can expand your access to premium media.')}</p><p>{t('Book a demo.')}</p></>}
       </div>
-      {error && <p className="pl-error" role="alert">{error}</p>}
-      <button type="submit" className="pl-submit" disabled={busy}>{busy ? t('Sending…') : t('Submit')}</button>
-    </form>}
+      {!sent && <form className="pl-form" onSubmit={submit}>
+        <div className="pl-tabs" role="radiogroup" aria-label={t('I am')}>
+          {([['brand', t('I buy media')], ['media_outlet', t('I sell media')]] as const).map(([v, l]) =>
+            <button key={v} type="button" role="radio" aria-checked={side === v} className={side === v ? 'on' : ''} onClick={() => setSide(v)}>{l}</button>)}
+        </div>
+        <div className="pl-row">
+          <label className="pl-field"><span>{t('Name')}</span><input required autoComplete="name" placeholder={t('Name')} value={f.name} onChange={set('name')} /></label>
+          <label className="pl-field"><span>{t('Work email')}</span>
+            <span className="pl-mail" dir="ltr"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
+              <input type="email" dir="ltr" required autoComplete="email" inputMode="email" placeholder="name@company.com" value={f.email} onChange={set('email')} /></span></label>
+        </div>
+        <label className="pl-field"><span>{t('Company')}</span><input required autoComplete="organization" placeholder={t('Organisation or agency')} value={f.company} onChange={set('company')} /></label>
+        <label className="pl-field"><span>{t('Message')}</span><textarea rows={3} maxLength={2000} placeholder={t('Tell us about your team or enquiry')} value={f.message} onChange={set('message')} /></label>
+        {error && <p className="pl-error" role="alert">{error}</p>}
+        <button type="submit" className="pl-submit" disabled={busy}>{busy ? t('Sending…') : t('Book a demo')}</button>
+      </form>}
+    </div>
   </section>
 }

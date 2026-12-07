@@ -119,7 +119,7 @@ function Leaders({ rows }: { rows: { label: string; value: number; count: number
       <span className="pt-bar"><i style={{ width: `${Math.round(r.value / top * 100)}%` }} /></span></span><b className="num">{money(r.value)}</b></a></li>)}</ul>
 }
 
-type AR = { id: string; name: string; email: string; phone: string; role: string; company: string; company_type: string; status: string; reason: string | null; created_at: string; invite_pending?: boolean }
+type AR = { id: string; name: string; email: string; phone: string | null; message?: string | null; role: string; company: string; company_type: string; status: string; reason: string | null; created_at: string; invite_pending?: boolean }
 const ACCESS_STATUS: Record<string, string> = { pending: 'Pending', info: 'More information asked', approved: 'Approved', rejected: 'Rejected' }
 const TYPE: Record<string, string> = { brand: 'Brand', agency: 'Agency', media_outlet: 'Media outlet' }
 
@@ -134,7 +134,7 @@ export function AccessPage() {
       {msg}
       {!data.length ? <p className="muted empty">{t("No requests.")}</p> : <div className="table-wrap card"><table className="table"><thead><tr><th>{t("Person")}</th><th>{t("Company")}</th><th>{t("Received")}</th><th>{t("Status")}</th><th style={{ width: 360 }} /></tr></thead>
         <tbody>{data.map((r, k) => <tr key={r.id}>
-          <td><b>{r.name}</b><div className="small muted">{r.role && <>{r.role} · </>}<bdi>{r.email}</bdi> · <bdi>{r.phone}</bdi></div></td>
+          <td><b>{r.name}</b><div className="small muted">{r.role && <>{r.role} · </>}<bdi>{r.email}</bdi>{r.phone && <> · <bdi>{r.phone}</bdi></>}</div>{r.message && <p className="small ar-msg" dir="auto">{r.message}</p>}</td>
           <td>{r.company}<div className="small muted">{t(TYPE[r.company_type] ?? r.company_type)}</div></td><td className="small num">{date(r.created_at)}</td>
           <td className="small">{t(ACCESS_STATUS[r.status] ?? r.status)}{r.reason && <div className="muted">{r.reason}</div>}</td>
           <td>{links[r.id] ? <div className="small">{t('Invite link (send it to {email}):', { email: r.email })}<input className="search mono" style={{ width: '100%' }} readOnly value={location.origin + links[r.id]} onFocus={e => e.target.select()} /></div>
