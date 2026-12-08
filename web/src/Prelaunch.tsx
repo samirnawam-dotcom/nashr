@@ -11,6 +11,8 @@ import './prelaunch.css'
 export function PrelaunchPage() {
   // "Request access" elsewhere (the sign-in page) lands on the form
   useEffect(() => { if (location.pathname === '/request-access' || location.hash === '#request') document.getElementById('request')?.scrollIntoView() }, [])
+  // the page is always light (as designed): say so to the browser, so its own auto dark mode leaves it alone
+  useEffect(() => { const r = document.documentElement, was = r.style.colorScheme; r.style.colorScheme = 'light dark'; return () => { r.style.colorScheme = was } }, [])
   return <div className="nl" lang={isAr ? 'ar' : 'en'}>
     <section aria-label={t('Introduction')} className="nl-intro">
       <header className="nl-head">

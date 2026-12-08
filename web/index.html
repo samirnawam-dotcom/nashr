@@ -5,6 +5,10 @@
     <style>@layer system-base, legacy; /* cascade order, declared before any stylesheet loads */</style>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#FFFFFF" />
+    <!-- Nashr has its own light and dark themes (and the landing page is always light): browsers and extensions must not
+         repaint it in their own dark colours (Chrome's auto dark mode respects color-scheme; Dark Reader respects its lock) -->
+    <meta name="color-scheme" content="light dark" />
+    <meta name="darkreader-lock" />
     <script src="/theme-init.js"></script>
     <title>Nashr: book UAE radio, TV, print, digital and podcast advertising</title>
     <meta name="description" content="Bid on radio breaks, TV spots, print pages, homepage takeovers and podcast reads from UAE publishers. Prices in AED, payment held until the ad runs." />
