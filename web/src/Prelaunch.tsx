@@ -61,13 +61,14 @@ export function PrelaunchPage() {
 /** Let's talk: name, work email, company and a message; it reaches Nashr's team as a request for access. */
 function Contact() {
   const [busy, setBusy] = useState(false), [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null)
+  const [side, setSide] = useState<'brand' | 'media_outlet'>('brand') // buyers and media outlets get the right account from the start
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = e.currentTarget, v = (n: string) => ((f.elements.namedItem(n) as HTMLInputElement | null)?.value ?? '').trim()
     if (!v('name') || !v('email') || !v('company')) { setFeedback({ ok: false, text: t('Please complete Name, Work email, and Company.') }); return }
     setBusy(true); setFeedback(null)
     try {
-      await api('/access-requests', { method: 'POST', body: { name: v('name'), email: v('email'), company: v('company'), companyType: 'brand', ...(v('message') ? { message: v('message') } : {}) } })
+      await api('/access-requests', { method: 'POST', body: { name: v('name'), email: v('email'), company: v('company'), companyType: side, ...(v('message') ? { message: v('message') } : {}) } })
       f.reset(); setFeedback({ ok: true, text: t('Thank you. Your enquiry has been received.') })
     } catch (err: any) { setFeedback({ ok: false, text: err.message }) } finally { setBusy(false) }
   }
@@ -79,6 +80,10 @@ function Contact() {
       </div>
       <div className="nl-formcol">
         <form noValidate onSubmit={submit} className="nl-form">
+          <div className="nl-side" role="radiogroup" aria-label={t('I am')}>
+            {([['brand', t('Buyer')], ['media_outlet', t('Media')]] as const).map(([v, l]) =>
+              <button key={v} type="button" role="radio" aria-checked={side === v} className={side === v ? 'on' : ''} onClick={() => setSide(v)}>{l}</button>)}
+          </div>
           <div className="nl-pair">
             <label><span>{t('Name')}</span><input className="nl-in" name="name" type="text" autoComplete="name" placeholder={t('Name')} /></label>
             <label><span>{t('Work email')}</span>

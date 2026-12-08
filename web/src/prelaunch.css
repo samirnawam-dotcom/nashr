@@ -106,3 +106,8 @@ html body .nl, html body .nl * { font-size-adjust: none; text-rendering: auto; }
 html body .nl .nl-hero h1 { font-weight: 700; }
 html body .nl .nl-talk h2 { font-weight: 700; }
 html body .nl .nl-form .nl-in.nl-in { font-weight: 400; }
+/* Buyer or Media: which account the request is for */
+html body .nl .nl-side { display: inline-flex; align-self: flex-start; gap: 2px; padding: 4px; border-radius: 2px; background: #F9F2F1; }
+html body .nl .nl-side button { border: 0; background: none; padding: 8px 20px; border-radius: 2px; font: 500 15px/20px var(--nl-text); color: #5C403F; cursor: pointer; min-height: 0; }
+html body .nl .nl-side button.on { background: #FFFFFF; color: #1D1B1B; box-shadow: 0 1px 3px rgba(29, 27, 27, .12); }
+html body .nl .nl-side button:focus-visible { outline: 2px solid #C8102E; outline-offset: 2px; }

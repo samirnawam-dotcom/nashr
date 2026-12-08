@@ -790,4 +790,5 @@ export const AR_BUYER: Record<string, string> = {
   "Please complete Name, Work email, and Company.": "يُرجى إكمال الاسم والبريد الإلكتروني للعمل والشركة.",
   "Thank you. Your enquiry has been received.": "شكرًا لك. تم استلام استفسارك.",
   "Contact": "تواصل معنا",
+  "Media": "وسيلة إعلامية",
 }
