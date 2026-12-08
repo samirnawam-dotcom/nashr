@@ -784,4 +784,10 @@ export const AR_BUYER: Record<string, string> = {
   "Direct publisher data": "بيانات مباشرة من الناشرين",
   "Real-time slots from verified media outlets.": "مساحات مباشرة من وسائل إعلام موثّقة.",
   "Bid on real inventory, in real time.": "زايد على مساحات حقيقية، لحظة بلحظة.",
+  "Introduction": "مقدمة",
+  "Marketplace highlights": "أبرز ما في السوق",
+  "Live slots": "مساحات مباشرة",
+  "Please complete Name, Work email, and Company.": "يُرجى إكمال الاسم والبريد الإلكتروني للعمل والشركة.",
+  "Thank you. Your enquiry has been received.": "شكرًا لك. تم استلام استفسارك.",
+  "Contact": "تواصل معنا",
 }
