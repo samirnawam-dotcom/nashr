@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from './api'
 import { isAr, t } from './i18n'
 import './prelaunch.css'
+import { AuctionCard } from './AuctionCard'
 
 /*
  * The page visitors see before release: the owner's "Nashr Landing Page" design (Landing page board), built as designed.
@@ -25,8 +26,8 @@ export function PrelaunchPage() {
         <div className="nl-hero">
           <h1 className="nl-up">{t('Your next campaign starts here')}</h1>
           <p className="nl-up2 nl-sub">{t('A smarter way to invest in premium media.')}</p>
-          <div className="nl-hero-img" aria-hidden>
-            <img className="nl-plate" src="/landing/cards.webp" width={1200} height={896} alt="" fetchPriority="high" />
+          <div className="nl-hero-img">
+            <div className="nl-plate"><AuctionCard tone="light" /></div>
           </div>
         </div>
       </div>

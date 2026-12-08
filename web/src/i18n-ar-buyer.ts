@@ -791,4 +791,5 @@ export const AR_BUYER: Record<string, string> = {
   "Thank you. Your enquiry has been received.": "شكرًا لك. تم استلام استفسارك.",
   "Contact": "تواصل معنا",
   "Media": "وسيلة إعلامية",
+  "A live auction: {listing} on {outlet}, current bid AED {bid}": "مزاد مباشر: {listing} على {outlet}، أعلى عرض {bid} درهم",
 }

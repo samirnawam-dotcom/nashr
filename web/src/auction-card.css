@@ -1,0 +1,37 @@
+/* A live auction, drawn in code (owner's landing figure). Light by default; follows the dark theme with tone "auto". */
+.ac { --ac-face: #FBFBFB; --ac-face-2: #F2F1F1; --ac-edge: rgba(255, 255, 255, .95); --ac-line: rgba(29, 27, 27, .06); --ac-back: rgba(253, 251, 251, .82);
+  --ac-ink: #141213; --ac-soft: #2B2627; --ac-red: #C8102E; --ac-pill: #FCE3E6; --ac-pill-ink: #8E0B21; --ac-thumb: #F1ECEC;
+  --ac-shadow: 0 40px 70px -30px rgba(120, 40, 50, .28), 0 18px 34px -18px rgba(29, 27, 27, .18); --ac-glow: rgba(200, 16, 46, .06);
+  position: relative; width: 100%; aspect-ratio: 4 / 3; container-type: inline-size; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', NashrInter, Inter, 'Helvetica Neue', Arial, sans-serif; }
+[data-theme="dark"] .ac-auto { --ac-face: #1E1B1C; --ac-face-2: #171415; --ac-edge: rgba(255, 255, 255, .10); --ac-line: rgba(255, 255, 255, .06); --ac-back: rgba(40, 36, 37, .65);
+  --ac-ink: #F6F3F3; --ac-soft: #D9D3D3; --ac-pill: rgba(200, 16, 46, .18); --ac-pill-ink: #FF8C9E; --ac-thumb: #2A2526;
+  --ac-shadow: 0 40px 70px -30px rgba(0, 0, 0, .7), 0 18px 34px -18px rgba(0, 0, 0, .5); --ac-glow: rgba(200, 16, 46, .12); }
+.ac::before { content: ''; position: absolute; inset: 8% 4%; border-radius: 50%; background: radial-gradient(closest-side, var(--ac-glow), transparent); filter: blur(10px); }
+.ac-stage { position: absolute; inset: 0; perspective: 1400px; }
+
+/* the three cards: tilted, the back two softer and higher, like sheets fanned behind the front one */
+.ac-card { position: absolute; left: 6%; right: 6%; top: 31%; height: 39%; border-radius: 4.5cqw; background: linear-gradient(160deg, var(--ac-face), var(--ac-face-2));
+  border: 1px solid var(--ac-edge); box-shadow: var(--ac-shadow), inset 0 1px 0 var(--ac-edge); transform: rotateY(-16deg) rotateX(8deg) rotateZ(-7deg); transform-origin: 50% 50%; }
+.ac-back { background: var(--ac-back); border: 1.5px solid var(--ac-edge); outline: 1px solid var(--ac-line); box-shadow: 0 24px 40px -28px rgba(120, 40, 50, .22), inset 0 1px 0 var(--ac-edge); }
+.ac-up-2 { transform: translate(16%, -34%) rotateY(-16deg) rotateX(8deg) rotateZ(-7deg) scale(.86); opacity: .8; }
+.ac-up-1 { transform: translate(10%, -19%) rotateY(-16deg) rotateX(8deg) rotateZ(-7deg) scale(.92); opacity: .95; }
+.ac-down-1 { transform: translate(10%, 17%) rotateY(-16deg) rotateX(8deg) rotateZ(-7deg) scale(.9); opacity: .95; }
+.ac-down-2 { transform: translate(16%, 31%) rotateY(-16deg) rotateX(8deg) rotateZ(-7deg) scale(.84); opacity: .8; }
+.ac-front { display: grid; grid-template-columns: 27% 1fr auto; align-items: center; gap: 4%; padding: 3.2cqw 4.4cqw 3.2cqw 3cqw; z-index: 1; }
+
+.ac-thumb { aspect-ratio: 1.05; border-radius: 3cqw; overflow: hidden; background: var(--ac-thumb); }
+.ac-thumb img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: 50% 78%; transform: scale(1.25); transform-origin: 50% 100%; }
+.ac-what { display: grid; gap: 2.2cqw; min-width: 0; }
+.ac-outlet { display: inline-flex; align-items: center; gap: 1.2cqw; font-style: italic; font-weight: 800; font-size: 2.4cqw; line-height: 1.1; color: var(--ac-ink); letter-spacing: -.01em; white-space: nowrap; }
+.ac-mark { display: inline-grid; place-items: center; width: 3.4cqw; height: 3.4cqw; border-radius: .9cqw; background: var(--ac-red); flex: none; }
+.ac-mark svg { width: 70%; height: 70%; }
+.ac-listing { font-style: italic; font-weight: 500; font-size: 2.7cqw; line-height: 1.15; color: var(--ac-soft); white-space: nowrap; }
+.ac-live { display: inline-flex; align-items: center; gap: 1cqw; justify-self: start; padding: 1cqw 2cqw; border-radius: 99px; background: var(--ac-pill); color: var(--ac-pill-ink); font-style: italic; font-weight: 500; font-size: 2.1cqw; line-height: 1; white-space: nowrap; }
+.ac-live i { width: 1.2cqw; height: 1.2cqw; border-radius: 50%; background: var(--ac-red); animation: ac-pulse 1.6s ease-in-out infinite; }
+@keyframes ac-pulse { 50% { opacity: .3; } }
+.ac-nums { display: grid; justify-items: end; text-align: end; gap: .3cqw; }
+.ac-k { font-style: italic; font-weight: 400; font-size: 2.1cqw; line-height: 1.1; color: var(--ac-soft); }
+.ac-clock, .ac-bid { font-style: italic; font-weight: 800; font-size: 3.9cqw; line-height: 1.05; color: var(--ac-ink); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.ac-clock { margin-bottom: 2.4cqw; }
+.ac-bid small { font-size: 1.6cqw; font-weight: 800; letter-spacing: 0; }
+@media (prefers-reduced-motion: reduce) { .ac-live i { animation: none; } }
