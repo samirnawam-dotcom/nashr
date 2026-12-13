@@ -1817,7 +1817,9 @@ describe('two-step sign-in for buyers and publishers', () => {
     const deal = (await call(buyerA, 'POST', `/api/slots/${slotX}/buy-now`, { brief: briefFor(buyerA.companyId) })).json().id
     await call(sellerX, 'POST', `/api/seller/deals/${deal}/accept`)
     expect((await call(buyerA, 'POST', `/api/deals/${deal}/pay`, { paymentMethod: 'pm_card_4242' })).json().error).toMatch('two-step')
-    expect((await call(sellerX, 'POST', '/api/seller/payouts/connect', {})).json().error).toMatch('two-step')
+    // with a payment provider, money goes out for real, so two-step comes first (in test mode it is not asked: no money moves)
+    process.env.STRIPE_SECRET_KEY = 'sk_test_x'
+    try { expect((await call(sellerX, 'POST', '/api/seller/payouts/connect', {})).json().error).toMatch('two-step') } finally { delete process.env.STRIPE_SECRET_KEY }
     const { secret } = (await call(buyerA, 'POST', '/api/me/two-step/start')).json()
     await call(buyerA, 'POST', '/api/me/two-step/confirm', { code: code(secret) })
     expect((await call(buyerA, 'POST', `/api/deals/${deal}/pay`, { paymentMethod: 'pm_card_4242' })).statusCode).toBe(200)
