@@ -5,6 +5,7 @@ import { recordError, watch } from './core/watch.js'
 import { reconcile } from './payments/payments.js'
 import { migrate } from './core/migrate.js'
 import { afterCommitSettled, pool } from './core/db.js'
+import { enableTestPayouts } from './auth/access.js'
 import { shareLiveUpdates } from './core/live.js'
 import { sweep } from './marketplace/sweeper.js'
 import { runMoneyOps } from './payments/payments.js'
@@ -57,6 +58,7 @@ async function firstDemoStart() {
 console.log(`Database: PostgreSQL ${(await pool.query('show server_version')).rows[0].server_version}`)
 await migrate()
 await firstDemoStart()
+await enableTestPayouts(pool, new Date()) // no Stripe key: publishers need no bank step to test selling
 const stopLive = shareLiveUpdates() // live updates reach pages on every copy of the API
 const p = provider()
 if (p instanceof FakeProvider) {

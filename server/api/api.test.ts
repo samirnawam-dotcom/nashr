@@ -3,7 +3,7 @@ import { matches } from '../shared/slot-filter.js'
 import { pool, tx } from '../core/db.js'
 import { buildApp, resetRateLimits } from './app.js'
 import { FakeProvider } from '../payments/provider.js'
-import { acceptInvite, approveAccess, inviteStaff, requestAccess } from '../auth/access.js'
+import { acceptInvite, approveAccess, enableTestPayouts, inviteStaff, requestAccess } from '../auth/access.js'
 import { totp } from '../auth/crypto.js'
 import { createPlacement, generateSlots } from '../catalog/placements.js'
 import { AED, BRIEF, briefFor, T, reset } from '../test/helpers.js'
@@ -122,6 +122,15 @@ describe('invite-only access (scenario 14)', () => {
     await pool.query(`update companies set payouts_enabled = false where id = $1`, [sellerC])
     expect((await call(admin, 'POST', `/api/admin/companies/${sellerC}/test-payouts`, {})).statusCode).toBe(200)
     expect((await pool.query(`select payouts_enabled from companies where id = $1`, [sellerC])).rows[0].payouts_enabled).toBe(true)
+    // publishers made before test mode (owner, 13 Dec): switched on at start-up, and Connect needs no two-step while no money moves
+    await pool.query(`update companies set payouts_enabled = false where id = $1`, [sellerC])
+    expect(await enableTestPayouts(pool, new Date())).toBeGreaterThanOrEqual(1)
+    expect((await pool.query(`select payouts_enabled from companies where id = $1`, [sellerC])).rows[0].payouts_enabled).toBe(true)
+    expect((await call(sellerX, 'GET', '/api/seller/profile')).json().company.paymentsTestMode).toBe(true)
+    await pool.query(`insert into settings (key, value, valid_from, changed_by) values ('two_step_for_money', 'true', '2000-01-03', 'test')`)
+    await pool.query(`update companies set payouts_enabled = false where id = $1`, [sellerC])
+    expect((await call(sellerX, 'POST', '/api/seller/payouts/connect', {})).statusCode).toBe(200)
+    await pool.query(`delete from settings where key = 'two_step_for_money' and changed_by = 'test'`)
 
     // suspended and unused: a new request for the same email is approved, reusing the account with the requested type
     const u = (await pool.query(`select id from users where email = 'sami@radio.ae'`)).rows[0].id

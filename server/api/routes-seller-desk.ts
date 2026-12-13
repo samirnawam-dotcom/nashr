@@ -1,3 +1,4 @@
+import { paymentsInTestMode } from '../auth/access.js'
 import { inTurn } from '../core/db.js'
 import { brandOf } from './shapes.js'
 import { briefForSeller } from './brief-view.js'
@@ -296,7 +297,7 @@ export function sellerDeskRoutes(route: RouteFn, deps: { provider: PaymentProvid
     return {
       // the placement form works out the earliest closing time from these (SPEC 12.1 "deadlines must fit")
       windows: { sellerHours: await setting<number>(db, 'seller_window_hours', at), paymentHours: await setting<number>(db, 'payment_window_hours', at) },
-      company: { name: c.name, trn: c.trn, address: c.address, vatRegistered: c.vat_registered, invoiceMode: c.invoice_mode, payoutsEnabled: c.payouts_enabled,
+      company: { name: c.name, trn: c.trn, address: c.address, vatRegistered: c.vat_registered, invoiceMode: c.invoice_mode, payoutsEnabled: c.payouts_enabled, paymentsTestMode: paymentsInTestMode(),
         rateCard: c.rate_card_id ? { fileId: c.rate_card_id, name: c.rate_card_name } : null },
       outlets: outlets.map(o => ({ id: o.id, name: o.name, nameAr: o.name_ar, channel: o.channel, sectors: o.sectors, description: o.description,
         website: o.website, audience: o.audience, coverUrl: coverUrl(o), logoUrl: logoUrl(o), audiences: o.audiences, blockedIndustries: o.blocked_industries,
@@ -366,7 +367,7 @@ export function sellerDeskRoutes(route: RouteFn, deps: { provider: PaymentProvid
     files: { type: 'array', maxItems: 10, items: { type: 'string', pattern: '^files/[0-9a-f-]{36}$' } } } })
 
   route('POST', '/api/seller/payouts/connect', SELLER, async ({ db, at, me }, req) => {
-    await requireTwoStepForMoney(db, me.userId, 'payouts', at) // where money goes out, two-step sign-in first (founder's setting)
+    if (!paymentsInTestMode()) await requireTwoStepForMoney(db, me.userId, 'payouts', at) // where money goes out, two-step sign-in first (founder's setting); test mode moves none
     const pa = deps.provider.payoutAccount
     if (pa) {
       const c = (await db.query(`select id, name, provider_account from companies where id = $1`, [me.actAs.companyId])).rows[0]

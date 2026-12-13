@@ -792,4 +792,6 @@ export const AR_BUYER: Record<string, string> = {
   "Contact": "تواصل معنا",
   "Media": "وسيلة إعلامية",
   "A live auction: {listing} on {outlet}, current bid AED {bid}": "مزاد مباشر: {listing} على {outlet}، أعلى عرض {bid} درهم",
+  "On (test mode)": "مفعّل (وضع التجربة)",
+  "Payments are simulated while Nashr is in testing, so no bank details are needed. You can list and sell now.": "المدفوعات تجريبية أثناء اختبار نشر، فلا حاجة لبيانات بنكية. يمكنك عرض منتجاتك والبيع الآن.",
 }

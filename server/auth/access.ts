@@ -11,6 +11,16 @@ import { checkTotp, totpStep, hashPassword, newTotpSecret, randomToken, sha256, 
 const STAFF = ['admin', 'founder']
 /** No payment provider connected (the demo and tests on nashr.pro): payouts are simulated, so publishers need no bank step. */
 export const paymentsInTestMode = () => !process.env.STRIPE_SECRET_KEY
+/**
+ * In test mode every publisher can sell: payouts are simulated, so none is held back by a bank step. Run at start-up, so
+ * publishers made before test mode switched payouts on at approval (owner, 13 Dec: "unable to test seller account") are covered too.
+ */
+export async function enableTestPayouts(db: Db, at: Date) {
+  if (!paymentsInTestMode()) return 0
+  const ids = (await db.query(`update companies set payouts_enabled = true where type = 'publisher' and not payouts_enabled returning id`)).rows.map(r => r.id as string)
+  for (const id of ids) await audit(db, 'system', 'payouts.test_mode', 'company', id, null, at)
+  return ids.length
+}
 /** Anything a company has done that changing or reusing it would lose: bookings either side, bids, or products. */
 export async function companyHasActivity(db: Db, companyId: string) {
   return !!(await db.query(`select 1 where exists (select 1 from deals where buyer_id = $1 or seller_id = $1)

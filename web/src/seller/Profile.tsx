@@ -10,7 +10,7 @@ import { CompanyProfileEditor } from '../CompanyCard'
 
 type Outlet = { id: string; name: string; nameAr: string | null; channel: string; sectors: string[]; description: string | null; website: string | null; audience: string | null; coverUrl: string | null; logoUrl: string | null
   audiences: string[]; blockedIndustries: string[]; blockedAdvertisers: string[]; reach: number | null }
-type P = { company: { name: string; trn: string | null; address: string | null; vatRegistered: boolean; invoiceMode: string; payoutsEnabled: boolean; rateCard: { fileId: string; name: string } | null }; outlets: Outlet[] }
+type P = { company: { name: string; trn: string | null; address: string | null; vatRegistered: boolean; invoiceMode: string; payoutsEnabled: boolean; paymentsTestMode?: boolean; rateCard: { fileId: string; name: string } | null }; outlets: Outlet[] }
 
 type Sec = 'profile' | 'outlets' | 'payouts' | 'tax' | 'ratecard' | 'team'
 const SECTIONS: [Sec, string, string][] = [
@@ -58,13 +58,13 @@ export function ProfilePage() {
       setNote(r.payoutsEnabled ? t('Payout account verified.') : t('Thanks. Stripe is checking your details; this page updates once your payout account is verified.')); load()
     }, e => setError(e.message))
   }, [])
-  const needsTwoStep = useNeedsTwoStep(!!p && !p.company.payoutsEnabled)
+  const needsTwoStep = useNeedsTwoStep(!!p && !p.company.payoutsEnabled && !p.company.paymentsTestMode)
   if (!p) return <main>{error ? <p className="error">{error}</p> : <p className="muted">{t("Loading…")}</p>}</main>
   const done: Record<Sec, boolean | null> = { profile: null, outlets: p.outlets.length > 0, payouts: p.company.payoutsEnabled, tax: !!p.company.trn || !p.company.vatRegistered ? !!p.company.address : false, ratecard: !!p.company.rateCard, team: null }
   const first = (['payouts', 'tax'] as Sec[]).find(k => !done[k])
   const cur: Sec = sec ?? first ?? 'profile'
   const STATUS: [Sec, string, string, boolean][] = [
-    ['payouts', t('Payout account'), p.company.payoutsEnabled ? t('Verified') : t('Not connected'), p.company.payoutsEnabled],
+    ['payouts', t('Payout account'), p.company.payoutsEnabled ? (p.company.paymentsTestMode ? t('On (test mode)') : t('Verified')) : t('Not connected'), p.company.payoutsEnabled],
     ['tax', t('Tax details'), p.company.trn ? t('TRN {trn}', { trn: p.company.trn }) : p.company.vatRegistered ? t('TRN missing') : t('Not VAT-registered'), !!done.tax],
     ['outlets', t('Products'), p.outlets.length ? (p.outlets.length === 1 ? p.outlets[0].name : t('{n} products', { n: p.outlets.length })) : t('None yet'), p.outlets.length > 0],
     ['ratecard', t('Rate card'), p.company.rateCard ? t('Shared with Nashr') : t('Not shared'), !!p.company.rateCard],
@@ -85,7 +85,7 @@ export function ProfilePage() {
 
           {cur === 'payouts' && <section className="card pad biz-sec">
             <h2>{t("Payout account")}</h2>
-            {p.company.payoutsEnabled ? <div className="biz-ok"><span className="biz-dot ok" aria-hidden>✓</span><div><b>{t('Verified')}</b><p className="muted">{t('Released money is transferred to it automatically. See what is held and paid under Balances.')}</p>
+            {p.company.payoutsEnabled ? <div className="biz-ok"><span className="biz-dot ok" aria-hidden>✓</span><div><b>{p.company.paymentsTestMode ? t('On (test mode)') : t('Verified')}</b><p className="muted">{p.company.paymentsTestMode ? t('Payments are simulated while Nashr is in testing, so no bank details are needed. You can list and sell now.') : t('Released money is transferred to it automatically. See what is held and paid under Balances.')}</p>
               <a className="btn" href="/earnings">{t('Open Balances')}</a></div></div> : <>
               <p>{t("Connect the bank account Nashr pays you into. Verification is done by the payment provider; Nashr never sees your bank login.")}</p>
               {needsTwoStep ? <p className="warn small">{t('Before connecting where your money goes, turn on two-step sign-in to protect your account.')} <a href="/account">{t('Turn it on')}</a></p>
