@@ -11,7 +11,7 @@ import { balance } from '../payments/ledger.js'
 import { reconcile } from '../payments/payments.js'
 import type { PaymentProvider } from '../payments/provider.js'
 import { allowExtraRound } from '../fulfilment/creative.js'
-import { changeCompanyType, companyInProgress, inviteStaff, issueReset, paymentsInTestMode } from '../auth/access.js'
+import { changeCompanyType, companyInProgress, reactivateCompany, suspendCompany, inviteStaff, issueReset, paymentsInTestMode } from '../auth/access.js'
 import { FOUNDER_ONLY } from './routes-admin.js'
 import { coverUrl, logoUrl } from './routes-covers.js'
 import { dealRating } from './routes-ratings.js'
@@ -55,14 +55,14 @@ export function adminDeskRoutes(route: RouteFn, deps: { provider: PaymentProvide
 
   // Accounts: every buyer and publisher company, with users.
   route('GET', '/api/admin/companies', STAFF, async ({ db }, req) => (await db.query(
-    `select c.id, c.name, c.type, c.trn, c.vat_registered, c.payouts_enabled, c.invoice_mode, c.created_at,
+    `select c.id, c.name, c.type, c.trn, c.vat_registered, c.payouts_enabled, c.invoice_mode, c.created_at, c.suspended_at,
        (select count(*)::int from users u where u.company_id = c.id) users,
        (select count(*)::int from users u where u.company_id = c.id and u.status = 'suspended') suspended,
        (select coalesce(sum(d.amount), 0)::bigint from deals d where (d.buyer_id = c.id or d.seller_id = c.id) and d.status in ${LIVE}) gmv,
        (select (value #>> '{}')::int from settings where key = 'commission:' || c.id order by valid_from desc limit 1) commission_bp
      from companies c where c.type <> 'nashr' and ($1::text is null or c.type = $1) order by c.name`, [req.query.type ?? null])).rows
     .map(c => ({ id: c.id, name: c.name, type: c.type, trn: c.trn, vatRegistered: c.vat_registered, payoutsEnabled: c.payouts_enabled,
-      invoiceMode: c.invoice_mode, createdAt: c.created_at, users: c.users, suspended: c.suspended, gmv: c.gmv, commissionBp: c.commission_bp })))
+      invoiceMode: c.invoice_mode, createdAt: c.created_at, users: c.users, suspended: c.suspended, accountSuspended: !!c.suspended_at, gmv: c.gmv, commissionBp: c.commission_bp })))
 
   route('GET', '/api/admin/companies/:id', STAFF, async ({ db }, req) => {
     const c = (await db.query(`select * from companies where id = $1 and type <> 'nashr'`, [req.params.id])).rows[0]
@@ -83,7 +83,9 @@ export function adminDeskRoutes(route: RouteFn, deps: { provider: PaymentProvide
       deals: deals.map(d => ({ id: d.id, ref: d.ref, status: d.status, amount: d.amount, createdAt: d.created_at, label: d.label, outlet: d.outlet })),
       commissionHistory: commission.map(h => ({ bp: h.value, from: h.valid_from, by: h.changed_by })),
       // owner, 7 Dec: an account given the wrong type can be switched while it has done nothing; payouts can be switched on in test mode
-      typeChangeBlocked: await companyInProgress(db, c.id), paymentsTestMode: paymentsInTestMode() }
+      typeChangeBlocked: await companyInProgress(db, c.id), paymentsTestMode: paymentsInTestMode(),
+      suspendedAt: c.suspended_at, suspendedReason: c.suspended_reason,
+      runningBookings: (await db.query(`select count(*)::int n from deals where (buyer_id = $1 or seller_id = $1) and status not in ('declined', 'lapsed', 'cancelled', 'refunded', 'paid_out')`, [c.id])).rows[0].n }
   })
 
   // Calendar oversight (brief section 17): every slot on the platform, in every status, filtered, sorted and paged on the server.
@@ -92,6 +94,16 @@ export function adminDeskRoutes(route: RouteFn, deps: { provider: PaymentProvide
     if (!(await changeCompanyType(db, req.params.id, req.body.type, req.body.reason, `admin:${me.userId}`, at))) throw new NotFound()
     return { ok: true }
   }, { type: 'object', required: ['type', 'reason'], additionalProperties: false, properties: { type: { enum: ['buyer', 'publisher'] }, reason: { type: 'string', minLength: 3, maxLength: 500 } } })
+
+  // Suspend or reactivate a whole account (owner, 13 Dec), with a reason kept in the audit log. Its records stay visible here.
+  route('POST', '/api/admin/companies/:id/suspend', STAFF, async ({ db, at, me }, req) => {
+    if (!(await suspendCompany(db, req.params.id, req.body.reason, `admin:${me.userId}`, at))) throw new NotFound()
+    return { ok: true }
+  }, { type: 'object', required: ['reason'], additionalProperties: false, properties: { reason: { type: 'string', minLength: 3, maxLength: 500 } } })
+  route('POST', '/api/admin/companies/:id/reactivate', STAFF, async ({ db, at, me }, req) => {
+    if (!(await reactivateCompany(db, req.params.id, req.body.reason, `admin:${me.userId}`, at))) throw new NotFound()
+    return { ok: true }
+  }, { type: 'object', required: ['reason'], additionalProperties: false, properties: { reason: { type: 'string', minLength: 3, maxLength: 500 } } })
 
   // Test mode only (no payment provider connected): switch a publisher's payouts on, so they can list and sell for testing.
   route('POST', '/api/admin/companies/:id/test-payouts', STAFF, async ({ db, at, me }, req) => {
@@ -118,6 +130,8 @@ export function adminDeskRoutes(route: RouteFn, deps: { provider: PaymentProvide
   route('POST', '/api/admin/users/:id/status', STAFF, async ({ db, at, me }, req) => {
     // admins manage buyer and seller users; the founder can also suspend an admin (never themselves)
     const roles = me.role === 'founder' ? ['buyer', 'seller', 'admin'] : ['buyer', 'seller']
+    if (req.body.status === 'active' && (await db.query(`select 1 from users u join companies c on c.id = u.company_id where u.id = $1 and c.suspended_at is not null`, [req.params.id])).rowCount)
+      throw new MarketError('This account is suspended. Reactivate the account to let its people sign in again.')
     const u = (await db.query(`update users set status = $2 where id = $1 and role = any($3) and status <> 'invited' and id <> $4 returning id`,
       [req.params.id, req.body.status, roles, me.userId])).rows[0]
     if (!u) throw new MarketError(me.role === 'founder' ? 'This user cannot be suspended or restored.' : 'Only active buyer or seller users can be suspended or restored.')

@@ -8,6 +8,7 @@ import { AR } from './i18n-ar.js'
  * In a key, {} stands for a value the server fills in; the Arabic says where each one goes as {1}, {2}…
  */
 export const SERVER_AR: Record<string, string> = {
+  "This account is suspended. Reactivate the account to let its people sign in again.": "هذا الحساب موقوف. أعد تفعيل الحساب ليتمكن أعضاؤه من تسجيل الدخول مجددًا.",
   "It has bookings still in progress ({}). Change the type once they are finished.": "لديه حجوزات قيد التنفيذ ({1}). غيّر النوع بعد انتهائها.",
   "It has open bids ({}). Change the type once they are decided or withdrawn.": "لديه مزايدات مفتوحة ({1}). غيّر النوع بعد البتّ فيها أو سحبها.",
   "Buyers are bidding on its slots ({}). Change the type once those bids are decided.": "يزايد مشترون على مساحاته ({1}). غيّر النوع بعد البتّ في هذه المزايدات.",

@@ -157,6 +157,40 @@ describe('invite-only access (scenario 14)', () => {
     expect((await pool.query(`select type, payouts_enabled from companies where id = $1`, [sellerC])).rows[0]).toEqual({ type: 'publisher', payouts_enabled: true })
   })
 
+  test('suspend a whole account: out of the directory, nobody signs in, records kept; reactivate brings it back (owner, 13 Dec)', async () => {
+    const co = sellerX.companyId
+    const outlet = (await pool.query(`select id from outlets where company_id = $1 and not archived limit 1`, [co])).rows[0].id
+    const email = (await pool.query(`select email from users where company_id = $1 and status = 'active' limit 1`, [co])).rows[0].email
+    const inDirectory = async () => (await call(buyerA, 'GET', '/api/directory')).json().some((o: any) => o.id === outlet)
+    expect(await inDirectory()).toBe(true)
+    await call(buyerB, 'POST', `/api/slots/${slotX}/bids`, { amount: AED(3_600), brief: briefFor(buyerB.companyId) })
+    expect((await call(admin, 'POST', `/api/admin/companies/${co}/suspend`, {})).statusCode).toBe(400) // a reason is required
+    expect((await call(buyerA, 'POST', `/api/admin/companies/${co}/suspend`, { reason: 'Fraud check' })).statusCode).toBe(403)
+    expect((await call(admin, 'POST', `/api/admin/companies/${co}/suspend`, { reason: 'Fraud check' })).statusCode).toBe(200)
+    expect(await inDirectory()).toBe(false)
+    expect((await pool.query(`select status from slots where id = $1`, [slotX])).rows[0].status).toBe('unsold')
+    expect((await pool.query(`select status from bids where slot_id = $1`, [slotX])).rows.every((b: any) => b.status === 'not_selected')).toBe(true)
+    expect((await call(null, 'POST', '/api/auth/login', { email, password: PASS })).statusCode).not.toBe(200)
+    // the records stay for Nashr's team
+    const seen = (await call(admin, 'GET', `/api/admin/companies/${co}`)).json()
+    expect(seen.suspendedReason).toBe('Fraud check')
+    expect(seen.outlets.length).toBeGreaterThan(0)
+    expect((await call(admin, 'GET', '/api/admin/companies')).json().find((c: any) => c.id === co).accountSuspended).toBe(true)
+    // one person cannot be let back in alone
+    const u = (await pool.query(`select id from users where email = $1`, [email])).rows[0].id
+    expect((await call(admin, 'POST', `/api/admin/users/${u}/status`, { status: 'active' })).json().error).toMatch('Reactivate the account')
+    // a buyer: open bids are withdrawn
+    await call(buyerB, 'POST', `/api/slots/${slotY}/bids`, { amount: AED(3_600), brief: briefFor(buyerB.companyId) })
+    expect((await call(admin, 'POST', `/api/admin/companies/${buyerB.companyId}/suspend`, { reason: 'Unpaid invoices' })).statusCode).toBe(200)
+    expect((await pool.query(`select status from bids where buyer_id = $1 and slot_id = $2`, [buyerB.companyId, slotY])).rows[0].status).toBe('withdrawn')
+
+    expect((await call(admin, 'POST', `/api/admin/companies/${co}/reactivate`, { reason: 'Cleared' })).statusCode).toBe(200)
+    expect(await inDirectory()).toBe(true)
+    expect((await pool.query(`select status from slots where id = $1`, [slotX])).rows[0].status).toBe('open')
+    expect((await call(null, 'POST', '/api/auth/login', { email, password: PASS })).statusCode).toBe(200)
+    expect((await call(admin, 'GET', `/api/admin/companies/${co}`)).json().suspendedAt).toBe(null)
+  })
+
   test('a lost invite link can be replaced until the person signs up; the old link stops working', async () => {
     const id = (await call(null, 'POST', '/api/access-requests', { name: 'Huda', email: 'huda@brandco.ae', phone: '+971501112222', role: 'Buyer', company: 'Brand Co', companyType: 'brand' })).json().id
     const first = (await call(admin, 'POST', `/api/admin/access-requests/${id}/approve`)).json().inviteLink.split('#')[1]

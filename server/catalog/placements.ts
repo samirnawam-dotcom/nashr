@@ -147,7 +147,7 @@ export async function generateSlots(db: Db, placementId: string, fromDate: strin
 export async function topUpRolling(db: Db, at: Date, batch = 20) {
   const due = (await db.query(`select p.id, p.horizon_weeks, p.listed_through::text listed_through, o.market from placements p join outlets o on o.id = p.outlet_id
       join companies c on c.id = o.company_id
-      where p.listing = 'rolling' and not p.archived and c.payouts_enabled
+      where p.listing = 'rolling' and not p.archived and not o.archived and c.payouts_enabled and c.type = 'publisher' and c.suspended_at is null
         and (p.listed_through is null or p.listed_through < ((($1::timestamptz) at time zone case o.market when 'SA' then 'Asia/Riyadh' else 'Asia/Dubai' end)::date + p.horizon_weeks * 7 - 1))
       order by p.listed_through nulls first limit $2 for update of p skip locked`, [at, batch])).rows
   let made = 0

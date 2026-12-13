@@ -8,7 +8,7 @@ import { ltr, sep, t } from '../i18n'
 import { OutletMark } from '../LogoPicker'
 
 type C = { id: string; name: string; type: string; trn: string | null; vatRegistered: boolean; payoutsEnabled: boolean; invoiceMode: string; createdAt: string
-  users: number; suspended: number; gmv: number; commissionBp: number | null }
+  users: number; suspended: number; accountSuspended?: boolean; gmv: number; commissionBp: number | null }
 
 export function AccountsPage() {
   const [type, setType] = useState(''), [q, setQ] = useState(() => new URLSearchParams(location.search).get('q') ?? '')
@@ -26,7 +26,7 @@ export function AccountsPage() {
           bookedAed: (Number(c.gmv) / 100).toFixed(2), joined: c.createdAt })))}>{t('Download CSV')}</button></div>
       <div className="table-wrap card"><table className="table"><thead><tr><th>{t("Company")}</th><th>{t("Type")}</th><th>{t("Users")}</th><th>{t("Payouts")}</th><th>{t("VAT")}</th><th className="r">{t("Commission")}</th><th className="r">{t("Booked value")}</th><th>{t("Joined")}</th></tr></thead>
         <tbody>{shown.map(c => <tr key={c.id} onClick={() => (navigate(`/accounts/${c.id}`))}>
-          <td><b>{c.name}</b></td><td>{c.type === 'buyer' ? t('Buyer') : t("Publisher")}</td><td>{c.users}{c.suspended ? <span className="outbid small"> · {t('{n} suspended', { n: c.suspended })}</span> : ''}</td>
+          <td><b>{c.name}</b>{c.accountSuspended && <span className="outbid small"> · {t('Account suspended')}</span>}</td><td>{c.type === 'buyer' ? t('Buyer') : t("Publisher")}</td><td>{c.users}{c.suspended ? <span className="outbid small"> · {t('{n} suspended', { n: c.suspended })}</span> : ''}</td>
           <td className="small">{c.type === 'publisher' ? (c.payoutsEnabled ? <span className="lead">{t("Verified")}</span> : <span className="soon">{t("Not verified")}</span>) : '—'}</td>
           <td className="small">{c.type === 'publisher' ? (c.vatRegistered ? `${t('Registered')} · ${c.trn ?? t('no TRN')}` : t('Not registered')) : '—'}</td>
           <td className="r num small">{c.type === 'publisher' ? (c.commissionBp != null ? t('{pct} (own)', { pct: ltr(`${c.commissionBp / 100}%`) }) : t('Default')) : ''}</td>
@@ -35,7 +35,7 @@ export function AccountsPage() {
   )
 }
 
-type Detail = Omit<C, 'users' | 'suspended' | 'gmv' | 'commissionBp'> & { providerAccount: string | null; rateCard: { fileId: string; name: string } | null; balance: { payable: number; owed: number } | null
+type Detail = Omit<C, 'users' | 'suspended' | 'accountSuspended' | 'gmv' | 'commissionBp'> & { suspendedAt: string | null; suspendedReason: string | null; runningBookings: number } & { providerAccount: string | null; rateCard: { fileId: string; name: string } | null; balance: { payable: number; owed: number } | null
   users: { id: string; name: string; email: string; phone: string | null; role: string; status: string; twoFactor: boolean; createdAt: string; resetRequested?: boolean }[]
   outlets: { id: string; name: string; channel: string; sectors: string[]; logoUrl: string | null }[]
   deals: { id: string; ref: string; status: string; amount: number; createdAt: string; label: string; outlet: string }[]
@@ -45,6 +45,7 @@ export function AccountPage({ id, isFounder }: { id: string; isFounder: boolean 
   const { data: c, error, load } = useLoad<Detail>(`/admin/companies/${id}`)
   const { act, busy, msg } = useAct(load)
   const [rate, setRate] = useState(''), [reset, setReset] = useState<Record<string, string>>({})
+  const [stateWhy, setStateWhy] = useState('') // suspending or reactivating the account needs a reason too
   const [typeWhy, setTypeWhy] = useState('') // changing buyer <-> publisher needs a reason, kept in the audit log
   // Sign in as one user to help them: a reason first; the session then is that user for an hour.
   const [asUser, setAsUser] = useState<string | null>(null), [why, setWhy] = useState(''), [asError, setAsError] = useState('')
@@ -61,6 +62,20 @@ export function AccountPage({ id, isFounder }: { id: string; isFounder: boolean 
       <div className="profile-h"><div><h1>{c.name}</h1><p className="muted">{c.type === 'buyer' ? t('Buyer') : t("Publisher")} · {t('joined {date}', { date: date(c.createdAt) })}</p></div><div className="spacer" />
         <button className="btn" onClick={viewAs}>{t("View as this account (read only)")}</button></div>
       {msg}
+      {c.suspendedAt && <p className="warn" role="status"><b>{t('Account suspended on {date}.', { date: date(c.suspendedAt) })}</b> {c.suspendedReason}
+        {' '}{t('Its people cannot sign in and it is not in the directory. Its records below stay as they were.')}</p>}
+      {(c.type === 'buyer' || c.type === 'publisher') && <section className="card pad section form">
+        <h2>{t('Account status')}</h2>
+        <p className="muted">{c.suspendedAt
+          ? t('Reactivate to let its people sign in again and to put the same products and slots back in the directory. Bids withdrawn at suspension stay withdrawn.')
+          : t('Suspending signs out everyone in this account and stops them signing in. Its products and slots leave the directory, and its open bids (and bids on its slots) are withdrawn. Bookings, documents and history stay, visible to Nashr\'s team.')}</p>
+        {!c.suspendedAt && c.runningBookings > 0 && <p className="warn">{t('It has bookings still in progress ({n}). They stay open: finish, release or refund them from Bookings.', { n: c.runningBookings })}</p>}
+        <div className="field"><label htmlFor="state-why">{t('Reason')}</label><input id="state-why" dir="auto" maxLength={500} value={stateWhy} onChange={e => setStateWhy(e.target.value)} /></div>
+        <button className={c.suspendedAt ? 'btn primary' : 'btn danger'} style={{ justifySelf: 'start' }} disabled={busy || stateWhy.trim().length < 3}
+          onClick={() => act('POST', `/admin/companies/${c.id}/${c.suspendedAt ? 'reactivate' : 'suspend'}`, { reason: stateWhy.trim() },
+            c.suspendedAt ? t('Account reactivated.') : t('Account suspended.')).then(() => setStateWhy(''))}>
+          {c.suspendedAt ? t('Reactivate account') : t('Suspend account')}</button>
+      </section>}
       {(c.type === 'buyer' || c.type === 'publisher') && <section className="card pad section form">
         <h2>{t('Account type')}</h2>
         <p className="muted">{c.type === 'buyer'

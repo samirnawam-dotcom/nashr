@@ -51,25 +51,67 @@ export async function changeCompanyType(db: Db, companyId: string, type: 'buyer'
   const busy = await companyInProgress(db, c.id)
   if (busy) throw new MarketError(busy)
   let detail: Record<string, unknown> = { from: c.type, to: type, reason }
-  if (type === 'buyer') {
-    const outlets = (await db.query(`update outlets set archived = true where company_id = $1 and not archived returning id`, [c.id])).rows.map(r => r.id)
-    const products = (await db.query(`update products set archived = true where company_id = $1 and not archived returning id`, [c.id])).rows.map(r => r.id)
-    const slots = (await db.query(`update slots s set status = 'unsold' from placements p, outlets o where p.id = s.placement_id and o.id = p.outlet_id
-      and o.company_id = $1 and s.status = 'open' returning s.id`, [c.id])).rows.map(r => r.id)
-    detail = { ...detail, outlets, products, slots }
-  } else {
-    // a publisher again: bring back what the last change to a buyer put away (slots only while they can still sell)
+  if (type === 'buyer') detail = { ...detail, ...(await putAwayListings(db, c.id)) }
+  else {
+    // a publisher again: bring back what the last change to a buyer put away
     const last = (await db.query(`select detail from audit_log where action = 'company.type_changed' and entity_id = $1 and detail->>'to' = 'buyer' order by id desc limit 1`, [c.id])).rows[0]?.detail
-    if (last) {
-      await db.query(`update outlets set archived = false where id = any($1::uuid[])`, [last.outlets ?? []])
-      await db.query(`update products set archived = false where id = any($1::uuid[])`, [last.products ?? []])
-      await db.query(`update slots set status = 'open' where id = any($1::uuid[]) and status = 'unsold' and closes_at > $2`, [last.slots ?? [], at])
-    }
+    if (last) await bringBackListings(db, last, at)
   }
   await db.query(`update companies set type = $2, payouts_enabled = case when $2 = 'publisher' then payouts_enabled or $3 else false end where id = $1`, [c.id, type, paymentsInTestMode()])
   const users = (await db.query(`update users set role = $2 where company_id = $1 and role in ('buyer', 'seller') returning id`, [c.id, type === 'publisher' ? 'seller' : 'buyer'])).rows
   await db.query(`delete from sessions where user_id = any($1::uuid[])`, [users.map(u => u.id)])
   await audit(db, actor, 'company.type_changed', 'company', c.id, detail, at)
+  return c
+}
+type PutAway = { outlets?: string[]; products?: string[]; slots?: string[] }
+/** Out of the directory and off sale: the account's products and outlets are archived, its slots on sale marked unsold. Returns what moved. */
+async function putAwayListings(db: Db, companyId: string) {
+  const outlets = (await db.query(`update outlets set archived = true where company_id = $1 and not archived returning id`, [companyId])).rows.map(r => r.id as string)
+  const products = (await db.query(`update products set archived = true where company_id = $1 and not archived returning id`, [companyId])).rows.map(r => r.id as string)
+  const slots = (await db.query(`update slots s set status = 'unsold' from placements p, outlets o where p.id = s.placement_id and o.id = p.outlet_id
+    and o.company_id = $1 and s.status = 'open' returning s.id`, [companyId])).rows.map(r => r.id as string)
+  return { outlets, products, slots }
+}
+/** The same ones back (slots only while they can still sell). */
+async function bringBackListings(db: Db, saved: PutAway, at: Date) {
+  await db.query(`update outlets set archived = false where id = any($1::uuid[])`, [saved.outlets ?? []])
+  await db.query(`update products set archived = false where id = any($1::uuid[])`, [saved.products ?? []])
+  await db.query(`update slots set status = 'open' where id = any($1::uuid[]) and status = 'unsold' and closes_at > $2`, [saved.slots ?? [], at])
+}
+
+/**
+ * Suspend a whole account (owner, 13 Dec): its people are signed out and cannot sign in, its products and slots leave the
+ * directory, and its open bids (and other buyers' bids on its slots) are withdrawn. Bookings, documents and history stay,
+ * for Nashr's team; bookings already running are left for the team to finish. Reactivating brings the people and listings back.
+ */
+export async function suspendCompany(db: Db, companyId: string, reason: string, actor: string, at: Date) {
+  const c = (await db.query(`select id, suspended_at from companies where id = $1 and type in ('buyer', 'publisher') for update`, [companyId])).rows[0]
+  if (!c) return null
+  if (c.suspended_at) return c
+  const users = (await db.query(`update users set status = 'suspended' where company_id = $1 and status <> 'suspended' returning id, status`, [c.id])).rows.map(r => r.id as string)
+  await db.query(`delete from sessions where user_id in (select id from users where company_id = $1)`, [c.id])
+  const bids = (await db.query(`update bids set status = 'withdrawn' where buyer_id = $1 and status in ('active', 'outbid') returning id`, [c.id])).rows.map(r => r.id as string)
+  const offers = (await db.query(`update bids b set status = 'not_selected' from slots s, placements p, outlets o where s.id = b.slot_id and p.id = s.placement_id
+    and o.id = p.outlet_id and o.company_id = $1 and s.status = 'open' and b.status in ('active', 'outbid') returning b.id`, [c.id])).rows.map(r => r.id as string)
+  const listings = await putAwayListings(db, c.id)
+  const running = (await db.query(`select count(*)::int n from deals where (buyer_id = $1 or seller_id = $1) and status not in ('declined', 'lapsed', 'cancelled', 'refunded', 'paid_out')`, [c.id])).rows[0].n
+  await db.query(`update companies set suspended_at = $2, suspended_reason = $3 where id = $1`, [c.id, at, reason])
+  await audit(db, actor, 'company.suspended', 'company', c.id, { reason, users, bids, offers, ...listings, runningBookings: running }, at)
+  return c
+}
+
+/** Reactivate: the people who were active or invited before get that back, and the same listings return. Withdrawn bids stay withdrawn. */
+export async function reactivateCompany(db: Db, companyId: string, reason: string, actor: string, at: Date) {
+  const c = (await db.query(`select id, suspended_at from companies where id = $1 for update`, [companyId])).rows[0]
+  if (!c) return null
+  if (!c.suspended_at) return c
+  const last = (await db.query(`select detail from audit_log where action = 'company.suspended' and entity_id = $1 order by id desc limit 1`, [c.id])).rows[0]?.detail ?? {}
+  // who had signed up comes back active; who had not comes back invited (their invite link works again while it is in date)
+  await db.query(`update users set status = case when password_hash is null then 'invited' else 'active' end where id = any($1::uuid[])`, [last.users ?? []])
+  const co = (await db.query(`select type from companies where id = $1`, [c.id])).rows[0]
+  if (co.type === 'publisher') await bringBackListings(db, last, at)
+  await db.query(`update companies set suspended_at = null, suspended_reason = null where id = $1`, [c.id])
+  await audit(db, actor, 'company.reactivated', 'company', c.id, { reason }, at)
   return c
 }
 const INVITE_DAYS = 7, SESSION_HOURS = 12
@@ -107,7 +149,7 @@ export async function approveAccess(db: Db, requestId: string, actor: string, at
       throw new MarketError(`${r.email} already has a Nashr account. Find them under Users to send a new invite link, and reject this request as a duplicate.`)
     if (await companyHasActivity(db, old.company_id))
       throw new MarketError(`${r.email} belongs to a suspended account with bookings, bids or listings. Reactivate it under Users instead.`)
-    await db.query(`update companies set name = $2, type = $3 where id = $1`, [old.company_id, r.company, type])
+    await db.query(`update companies set name = $2, type = $3, suspended_at = null, suspended_reason = null where id = $1`, [old.company_id, r.company, type])
     await db.query(`update users set name = $2, phone = $3, role = $4, status = 'invited', password_hash = null, totp_enabled = false, totp_secret = null where id = $1`,
       [old.id, r.name, r.phone, type === 'publisher' ? 'seller' : 'buyer'])
     await db.query(`delete from sessions where user_id = $1`, [old.id])
