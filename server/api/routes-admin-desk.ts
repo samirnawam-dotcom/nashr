@@ -11,7 +11,7 @@ import { balance } from '../payments/ledger.js'
 import { reconcile } from '../payments/payments.js'
 import type { PaymentProvider } from '../payments/provider.js'
 import { allowExtraRound } from '../fulfilment/creative.js'
-import { companyHasActivity, inviteStaff, issueReset, paymentsInTestMode } from '../auth/access.js'
+import { changeCompanyType, companyInProgress, inviteStaff, issueReset, paymentsInTestMode } from '../auth/access.js'
 import { FOUNDER_ONLY } from './routes-admin.js'
 import { coverUrl, logoUrl } from './routes-covers.js'
 import { dealRating } from './routes-ratings.js'
@@ -83,22 +83,13 @@ export function adminDeskRoutes(route: RouteFn, deps: { provider: PaymentProvide
       deals: deals.map(d => ({ id: d.id, ref: d.ref, status: d.status, amount: d.amount, createdAt: d.created_at, label: d.label, outlet: d.outlet })),
       commissionHistory: commission.map(h => ({ bp: h.value, from: h.valid_from, by: h.changed_by })),
       // owner, 7 Dec: an account given the wrong type can be switched while it has done nothing; payouts can be switched on in test mode
-      canChangeType: !(await companyHasActivity(db, c.id)), paymentsTestMode: paymentsInTestMode() }
+      typeChangeBlocked: await companyInProgress(db, c.id), paymentsTestMode: paymentsInTestMode() }
   })
 
   // Calendar oversight (brief section 17): every slot on the platform, in every status, filtered, sorted and paged on the server.
-  // Buyer <-> publisher, for an account made with the wrong type (owner, 7 Dec). Only while it has no bookings, bids or products,
-  // so nothing it did is lost; its people sign in again to see the other side.
+  // Buyer <-> publisher without signing up again (owner, 7 and 13 Dec): any time nothing is in progress; its people sign in again.
   route('POST', '/api/admin/companies/:id/type', STAFF, async ({ db, at, me }, req) => {
-    const c = (await db.query(`select id, type from companies where id = $1 and type in ('buyer', 'publisher') for update`, [req.params.id])).rows[0]
-    if (!c) throw new NotFound()
-    const type = req.body.type as 'buyer' | 'publisher'
-    if (c.type === type) return { ok: true }
-    if (await companyHasActivity(db, c.id)) throw new MarketError('This account already has bookings, bids or products, so its type cannot change.')
-    await db.query(`update companies set type = $2, payouts_enabled = case when $2 = 'publisher' then $3 else payouts_enabled end where id = $1`, [c.id, type, paymentsInTestMode()])
-    const users = (await db.query(`update users set role = $2 where company_id = $1 and role in ('buyer', 'seller') returning id`, [c.id, type === 'publisher' ? 'seller' : 'buyer'])).rows
-    await db.query(`delete from sessions where user_id = any($1::uuid[])`, [users.map(u => u.id)])
-    await audit(db, `admin:${me.userId}`, 'company.type_changed', 'company', c.id, { from: c.type, to: type, reason: req.body.reason }, at)
+    if (!(await changeCompanyType(db, req.params.id, req.body.type, req.body.reason, `admin:${me.userId}`, at))) throw new NotFound()
     return { ok: true }
   }, { type: 'object', required: ['type', 'reason'], additionalProperties: false, properties: { type: { enum: ['buyer', 'publisher'] }, reason: { type: 'string', minLength: 3, maxLength: 500 } } })
 

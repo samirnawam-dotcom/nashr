@@ -105,7 +105,7 @@ describe('invite-only access (scenario 14)', () => {
     const first = (await call(null, 'POST', '/api/access-requests', body)).json().id
     const ok = (await call(admin, 'POST', `/api/admin/access-requests/${first}/approve`)).json()
     let c = (await call(admin, 'GET', `/api/admin/companies/${ok.companyId}`)).json()
-    expect(c).toMatchObject({ type: 'buyer', canChangeType: true, paymentsTestMode: true })
+    expect(c).toMatchObject({ type: 'buyer', typeChangeBlocked: null, paymentsTestMode: true })
     // approved as a buyer by mistake: staff switch it, with a reason; the person's role follows
     expect((await call(admin, 'POST', `/api/admin/companies/${ok.companyId}/type`, { type: 'publisher' })).statusCode).toBe(400) // a reason is required
     expect((await call(buyerA, 'POST', `/api/admin/companies/${ok.companyId}/type`, { type: 'publisher', reason: 'Mistake' })).statusCode).toBe(403)
@@ -113,11 +113,7 @@ describe('invite-only access (scenario 14)', () => {
     c = (await call(admin, 'GET', `/api/admin/companies/${ok.companyId}`)).json()
     expect(c).toMatchObject({ type: 'publisher', payoutsEnabled: true }) // test mode: they can list straight away
     expect(c.users[0].role).toBe('seller')
-    // an account with activity keeps its type
-    expect((await call(admin, 'POST', `/api/admin/companies/${buyerA.companyId}/type`, { type: 'publisher', reason: 'x'.repeat(5) })).statusCode).toBe(200) // no bids yet: allowed
-    await call(admin, 'POST', `/api/admin/companies/${buyerA.companyId}/type`, { type: 'buyer', reason: 'Back again' })
     const sellerC = sellerX.companyId // has a slot on sale
-    expect((await call(admin, 'POST', `/api/admin/companies/${sellerC}/type`, { type: 'buyer', reason: 'Testing' })).json().error).toMatch('cannot change')
     // test-mode payouts for a publisher that has none
     await pool.query(`update companies set payouts_enabled = false where id = $1`, [sellerC])
     expect((await call(admin, 'POST', `/api/admin/companies/${sellerC}/test-payouts`, {})).statusCode).toBe(200)
@@ -142,6 +138,23 @@ describe('invite-only access (scenario 14)', () => {
     expect((await pool.query(`select c.name, c.type, u.status, u.role from users u join companies c on c.id = u.company_id where u.id = $1`, [u])).rows[0])
       .toEqual({ name: 'Sami FM', type: 'buyer', status: 'invited', role: 'buyer' })
     expect((await call(null, 'POST', '/api/auth/invite', { token: re.inviteLink.split('#')[1], password: PASS, acceptTerms: true })).statusCode).toBe(200)
+
+    // owner, 13 Dec: any account can change side without signing up again, unless something is in progress
+    const openSlots = async () => (await pool.query(`select count(*)::int n from slots s join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
+      where o.company_id = $1 and s.status = 'open'`, [sellerC])).rows[0].n
+    await call(buyerB, 'POST', `/api/slots/${slotX}/bids`, { amount: AED(3_600), brief: briefFor(buyerB.companyId) })
+    expect((await call(admin, 'GET', `/api/admin/companies/${sellerC}`)).json().typeChangeBlocked).toMatch('Buyers are bidding')
+    expect((await call(admin, 'POST', `/api/admin/companies/${buyerB.companyId}/type`, { type: 'publisher', reason: 'Testing' })).json().error).toMatch('open bids')
+    await pool.query(`update bids set status = 'withdrawn' where slot_id = $1`, [slotX])
+    const before = await openSlots()
+    expect(before).toBeGreaterThan(0)
+    expect((await call(admin, 'POST', `/api/admin/companies/${sellerC}/type`, { type: 'buyer', reason: 'Is a media buyer really' })).statusCode).toBe(200)
+    expect(await openSlots()).toBe(0) // off sale and out of the directory while a buyer
+    expect((await pool.query(`select count(*)::int n from outlets where company_id = $1 and not archived`, [sellerC])).rows[0].n).toBe(0)
+    expect((await pool.query(`select role from users where company_id = $1`, [sellerC])).rows.every((u: any) => u.role === 'buyer')).toBe(true)
+    expect((await call(admin, 'POST', `/api/admin/companies/${sellerC}/type`, { type: 'publisher', reason: 'Back to selling' })).statusCode).toBe(200)
+    expect(await openSlots()).toBe(before) // the same slots and products come back
+    expect((await pool.query(`select type, payouts_enabled from companies where id = $1`, [sellerC])).rows[0]).toEqual({ type: 'publisher', payouts_enabled: true })
   })
 
   test('a lost invite link can be replaced until the person signs up; the old link stops working', async () => {

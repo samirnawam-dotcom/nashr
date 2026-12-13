@@ -794,4 +794,6 @@ export const AR_BUYER: Record<string, string> = {
   "A live auction: {listing} on {outlet}, current bid AED {bid}": "مزاد مباشر: {listing} على {outlet}، أعلى عرض {bid} درهم",
   "On (test mode)": "مفعّل (وضع التجربة)",
   "Payments are simulated while Nashr is in testing, so no bank details are needed. You can list and sell now.": "المدفوعات تجريبية أثناء اختبار نشر، فلا حاجة لبيانات بنكية. يمكنك عرض منتجاتك والبيع الآن.",
+  "Switch this account to a publisher (media). Its past bookings stay on record. Its people sign in again to see the publisher side.": "حوّل هذا الحساب إلى ناشر (وسيلة إعلامية). تبقى حجوزاته السابقة مسجّلة. يسجّل أعضاؤه الدخول من جديد لرؤية جهة الناشر.",
+  "Switch this account to a buyer. Its products leave the directory and its slots on sale come off sale; switching back brings them back. Past bookings stay on record. Its people sign in again to see the buyer side.": "حوّل هذا الحساب إلى مشترٍ. تُزال منتجاته من الدليل وتُسحب مساحاته المعروضة للبيع، وتعود عند إعادة التحويل. تبقى الحجوزات السابقة مسجّلة. يسجّل أعضاؤه الدخول من جديد لرؤية جهة المشتري.",
 }

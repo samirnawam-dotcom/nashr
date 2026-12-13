@@ -27,6 +27,51 @@ export async function companyHasActivity(db: Db, companyId: string) {
     or exists (select 1 from bids where buyer_id = $1) or exists (select 1 from outlets where company_id = $1 and not archived)
     or exists (select 1 from products where company_id = $1 and not archived)`, [companyId])).rowCount
 }
+/** What is still running and would break if the account changed side: open bids, bookings not finished, money not yet paid out. */
+export async function companyInProgress(db: Db, companyId: string): Promise<string | null> {
+  const r = (await db.query(`select
+      (select count(*)::int from bids where buyer_id = $1 and status in ('active', 'outbid')) bids,
+      (select count(*)::int from deals where (buyer_id = $1 or seller_id = $1) and status not in ('declined', 'lapsed', 'cancelled', 'refunded', 'paid_out')) deals,
+      (select count(*)::int from bids b join slots s on s.id = b.slot_id join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
+        where o.company_id = $1 and b.status in ('active', 'outbid')) offers`, [companyId])).rows[0]
+  if (r.deals) return `It has bookings still in progress (${r.deals}). Change the type once they are finished.`
+  if (r.bids) return `It has open bids (${r.bids}). Change the type once they are decided or withdrawn.`
+  if (r.offers) return `Buyers are bidding on its slots (${r.offers}). Change the type once those bids are decided.`
+  return null
+}
+
+/**
+ * Buyer <-> publisher from the admin desk, without signing up again (owner, 7 and 13 Dec). Past bookings stay on record.
+ * To a buyer: its products leave the directory and its slots on sale come off sale; back to a publisher, the same ones return.
+ */
+export async function changeCompanyType(db: Db, companyId: string, type: 'buyer' | 'publisher', reason: string, actor: string, at: Date) {
+  const c = (await db.query(`select id, type from companies where id = $1 and type in ('buyer', 'publisher') for update`, [companyId])).rows[0]
+  if (!c) return null
+  if (c.type === type) return c
+  const busy = await companyInProgress(db, c.id)
+  if (busy) throw new MarketError(busy)
+  let detail: Record<string, unknown> = { from: c.type, to: type, reason }
+  if (type === 'buyer') {
+    const outlets = (await db.query(`update outlets set archived = true where company_id = $1 and not archived returning id`, [c.id])).rows.map(r => r.id)
+    const products = (await db.query(`update products set archived = true where company_id = $1 and not archived returning id`, [c.id])).rows.map(r => r.id)
+    const slots = (await db.query(`update slots s set status = 'unsold' from placements p, outlets o where p.id = s.placement_id and o.id = p.outlet_id
+      and o.company_id = $1 and s.status = 'open' returning s.id`, [c.id])).rows.map(r => r.id)
+    detail = { ...detail, outlets, products, slots }
+  } else {
+    // a publisher again: bring back what the last change to a buyer put away (slots only while they can still sell)
+    const last = (await db.query(`select detail from audit_log where action = 'company.type_changed' and entity_id = $1 and detail->>'to' = 'buyer' order by id desc limit 1`, [c.id])).rows[0]?.detail
+    if (last) {
+      await db.query(`update outlets set archived = false where id = any($1::uuid[])`, [last.outlets ?? []])
+      await db.query(`update products set archived = false where id = any($1::uuid[])`, [last.products ?? []])
+      await db.query(`update slots set status = 'open' where id = any($1::uuid[]) and status = 'unsold' and closes_at > $2`, [last.slots ?? [], at])
+    }
+  }
+  await db.query(`update companies set type = $2, payouts_enabled = case when $2 = 'publisher' then payouts_enabled or $3 else false end where id = $1`, [c.id, type, paymentsInTestMode()])
+  const users = (await db.query(`update users set role = $2 where company_id = $1 and role in ('buyer', 'seller') returning id`, [c.id, type === 'publisher' ? 'seller' : 'buyer'])).rows
+  await db.query(`delete from sessions where user_id = any($1::uuid[])`, [users.map(u => u.id)])
+  await audit(db, actor, 'company.type_changed', 'company', c.id, detail, at)
+  return c
+}
 const INVITE_DAYS = 7, SESSION_HOURS = 12
 
 export type AccessRequest = { name: string; email: string; phone?: string | null; role: string; company: string; companyType: 'brand' | 'agency' | 'media_outlet'; message?: string | null }
