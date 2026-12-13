@@ -15,7 +15,9 @@ execSync('npm run -s build:web', { stdio: 'inherit', env: { ...process.env, VITE
 cpSync('dist/web', `${out}/site`, { recursive: true })
 
 // One file per command. pg's optional native driver is never used. `require` is provided for the CommonJS libraries inside.
-const commit = execSync('git rev-parse --short=12 HEAD').toString().trim()
+// the last commit, plus "+changes" when the build holds work not committed yet (the package is usually committed right after)
+const dirty = execSync('git status --porcelain -- . ":(exclude)release"').toString().trim() !== ''
+const commit = execSync('git rev-parse --short=12 HEAD').toString().trim() + (dirty ? '+changes' : '')
 const entries = { main: 'server/main.ts', seed: 'server/seed.ts', migrate: 'server/core/migrate.ts',
   'demo-credentials': 'scripts/demo-credentials.ts', 'invite-staff': 'scripts/invite-staff.ts' }
 for (const [name, entry] of Object.entries(entries))
