@@ -158,6 +158,6 @@ main.legal .table { margin: 8px 0; }
 /* the outlet on its own line above its product (owner's final touches) */
 .op { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .op-t { display: grid; gap: 1px; min-width: 0; }
-.op-o { font-size: 12px; color: var(--muted, #6b6b6b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-o { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-p { overflow-wrap: anywhere; }
 .d-block { display: block; }

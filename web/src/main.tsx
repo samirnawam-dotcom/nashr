@@ -3,6 +3,7 @@ import { TestBar } from './TestBar'
 import { App, type Me } from './App'
 import { api } from './api'
 import { installNavigation } from './nav'
+import { installScrollRegions } from './scrollRegions'
 import { applyLang, isAr } from './i18n'
 import './styles.css'
 import './calendar/calendar.css'
@@ -23,6 +24,7 @@ if (isAr) document.querySelector<HTMLLinkElement>('link[rel=manifest]')?.setAttr
 const root = document.getElementById('root')!
 if (isAr) root.style.visibility = 'hidden'
 installNavigation()
+installScrollRegions()
 // who is here, and whether the site is still behind Coming soon, before the first paint (no flash of the full site for a guest)
 Promise.all([api<Me>('/me').then(m => m, () => null), api<{ prelaunch: boolean; testing?: boolean }>('/launch').then(r => r, () => ({ prelaunch: false, testing: false }))])
   .then(([me, launch]) => {

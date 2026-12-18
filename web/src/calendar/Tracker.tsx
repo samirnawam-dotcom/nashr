@@ -204,7 +204,7 @@ function ByDate({ items, onOpen }: { items: Item[] | null; onOpen: (i: Item) => 
   if (!items) return <p className="muted">{t('Loading…')}</p>
   const days = [...new Set(items.map(i => dubai(i.at).date))]
   return <div className="tk-days">{days.map(d => <section key={d} className="tk-day">
-    <h3>{dayLabel(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
+    <h2>{dayLabel(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h2>
     <ul>{items.filter(i => dubai(i.at).date === d).map(i => <li key={`${i.status}-${i.slotId ?? i.placementId}-${i.dealId ?? ''}`}>
       <span className="row-flex tk-dhead"><OutletMark name={i.brand} url={i.logoUrl} size={24} /><b dir="auto">{i.brand} · {i.product}</b></span>
       <Chip i={i} onOpen={onOpen} /></li>)}</ul>

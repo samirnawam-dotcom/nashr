@@ -389,7 +389,7 @@ label.side-h { display: block; }
 .bchip.b-bid i { animation: bchip-pulse 1.8s ease-in-out infinite; }
 .bchip.b-pend { color: var(--amber); background: var(--amber-1); box-shadow: none; }
 .bchip.b-acc { color: var(--green); background: var(--green-1); box-shadow: none; }
-.bchip.b-off { color: var(--faint); background: var(--surface-3); box-shadow: none; }
+.bchip.b-off { color: var(--text-muted); background: var(--surface-3); box-shadow: none; }
 @keyframes bchip-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .bchip.b-bid i { animation: none; } }
 .sl .sl-st { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; font-size: 13px; }

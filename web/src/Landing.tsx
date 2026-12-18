@@ -47,6 +47,7 @@ export function Landing() {
 
   return (
     <div className="lp">
+      <div role="main" id="main">
       <section className="hero">
         <div className="wrap hero-grid">
           <div className="hero-copy">
@@ -205,6 +206,8 @@ export function Landing() {
           <div className="closing-mark" lang="ar" aria-hidden>نشر</div>
         </div>
       </section>
+
+      </div>
 
       <footer className="lp-foot">
         <div className="wrap foot-grid">

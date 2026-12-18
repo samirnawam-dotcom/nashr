@@ -8,7 +8,7 @@ import { Logo } from './Logo'
 /** Sign-in, request access and invites share one layout: the studio hero (the brand's one bold moment) and the form. */
 export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="auth">
+    <div className="auth" role="main" id="main">
       <section className="auth-hero auth-hero-min" aria-label={t("About Nashr")}>
         <Logo href="/" tone="reversed" height={26} />
         <p className="auth-tagline">{t("The marketplace for premium media")}</p>

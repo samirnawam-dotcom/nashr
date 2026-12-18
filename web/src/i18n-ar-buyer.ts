@@ -818,4 +818,5 @@ export const AR_BUYER: Record<string, string> = {
   "Pick the ad slots": "اختر المساحات الإعلانية",
   "Pick the programmes": "اختر البرامج",
   "Days you post": "أيام النشر",
+  "Table": "جدول",
 }

@@ -358,8 +358,8 @@
 .lp .btn.signal:hover { background: var(--action-hover); border-color: #2A2A2E; color: var(--on-action); }
 .lp .btn.ghost, .lp .btn:not(.signal) { background: transparent; border: 1px solid var(--line-strong); color: var(--ink); }
 .lp .btn.ghost:hover, .lp .btn:not(.signal):hover { background: var(--tint); border-color: var(--ink); color: var(--ink); }
-.lp :is(.athena, .closing) .btn.signal { background: #fff; border-color: #fff; color: var(--ink); }
-.lp :is(.athena, .closing) .btn.signal:hover { background: var(--tint); border-color: var(--tint); }
+.lp :is(.athena, .closing) .btn.signal { background: #fff; border-color: #fff; color: #0B0B0C; }
+.lp :is(.athena, .closing) .btn.signal:hover { background: #F4F4F2; border-color: #F4F4F2; }
 .lp :is(.athena, .closing) .btn.ghost { border-color: rgba(255, 255, 255, .4); color: #fff; }
 .lp :is(.athena, .closing) .btn.ghost:hover { background: rgba(255, 255, 255, .08); border-color: #fff; color: #fff; }
 .lp :where(a, button, summary):focus-visible { box-shadow: none; outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
@@ -441,12 +441,12 @@
 .lp .reach-aud a.more, .lp .reach-ind a { color: var(--ink); }
 
 /* Athena: Ink band, plain */
-.lp .athena { background: var(--ink); }
+.lp .athena { background: var(--night); /* stays dark in both themes: its text is white */ }
 .lp .soon-tag { border-radius: 4px; color: #E4E3E0; border-color: rgba(255, 255, 255, .3); font-size: 13px; }
 .lp .chat { border-radius: 12px; background: #151517; border-color: rgba(255, 255, 255, .12); }
 .lp .spark, .lp .chat-h .spark { background: #fff; border-radius: 6px; }
 .lp .spark::after { background: var(--ink); box-shadow: none; border-radius: 2px; }
-.lp .msg.me { background: #fff; color: var(--ink); border-radius: 10px; }
+.lp .msg.me { background: #fff; color: #0B0B0C; border-radius: 10px; }
 .lp .msg.ai { background: rgba(255, 255, 255, .08); border-radius: 10px; }
 :root[dir="rtl"] .lp .msg.me, :root[dir="rtl"] .lp .msg.ai { border-radius: 10px; }
 .lp .chat-acts span { border-radius: 6px; }
@@ -458,14 +458,14 @@
 .lp .faq-list summary::after { border-radius: 4px; }
 
 /* closing: a black-and-white press photograph under a 62 % black veil */
-.lp .closing { position: relative; isolation: isolate; background: var(--ink); }
+.lp .closing { position: relative; isolation: isolate; background: var(--night); }
 .lp .closing::before { content: ""; position: absolute; inset: 0; z-index: -2; background: url(/brand/closing-press.jpg) center / cover; filter: grayscale(1); }
 .lp .closing::after { content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(11, 11, 12, .66); }
 .lp .closing-mark { display: none; }
 .lp .closing-grid { grid-template-columns: minmax(0, 1fr); }
 
 /* footer: Ink, the reversed logo */
-.lp .lp-foot { background: var(--ink); }
+.lp .lp-foot { background: var(--night); }
 .lp .foot-brand .logo-img-brand { display: block; }
 .lp .hero .btn.signal { background: var(--ink); border-color: var(--ink); color: var(--on-action); }
 .lp .hero .btn.signal:hover { background: var(--action-hover); border-color: #2A2A2E; color: var(--on-action); }

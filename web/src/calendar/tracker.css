@@ -40,7 +40,7 @@
 .tk-swatches .s-waiting, .tk-swatches .s-pay { background: var(--tk-amber); }
 .tk-swatches .s-paid, .tk-swatches .s-ran { background: var(--tk-blue); }
 .tk-days { display: grid; gap: 16px; }
-.tk-day h3 { margin: 0 0 8px; font-size: 15px; }
+html main .tk-day h2 { margin: 0 0 8px; font-size: 15px; line-height: 1.3; } /* a date in the phone list: a level-2 heading under the page title, sized as before */
 .tk-day ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .tk-day li { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
 .tk-dhead { gap: 8px; }
