@@ -7,6 +7,9 @@ pg.types.setTypeParser(20, Number)
 export type Db = pg.Pool | pg.PoolClient
 
 export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
+// The database can close an idle connection (a restart, or the host ending idle sessions: code 57P01). The pool drops that
+// connection and opens a new one on the next query; without this listener Node treats it as an unhandled error and the app exits.
+pool.on('error', e => { console.error(`Database connection closed while idle (${(e as any).code ?? e.message}); a new one opens on the next query.`) })
 
 // Work that must wait until the change it is about is saved (sending push alerts): run after COMMIT, dropped on ROLLBACK.
 const later = new WeakMap<object, (() => Promise<unknown>)[]>()
