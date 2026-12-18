@@ -85,7 +85,8 @@ export function SellerDashboard() {
 
         <section className="panel span-6">
           <RankedBars title={t("Best-selling placements (last 90 days)")} empty={t("No paid bookings yet.")}
-            items={d.topPlacements.map(p => ({ label: p.label, sub: `${p.outlet} · ${t('{n} sold', { n: p.count })}`, value: p.value }))} />
+            items={d.topPlacements.map(p => ({ label: p.label, value: p.value, // the outlet only when the seller sells under several (owner, 18 Dec)
+              sub: `${new Set(d.topPlacements.map(x => x.outlet)).size > 1 ? `${p.outlet} · ` : ''}${t('{n} sold', { n: p.count })}` }))} />
         </section>
         <section className="panel span-6">
           <RankedBars title={t("Top buyers (last 90 days)")} empty={t("No buyers yet.")}

@@ -32,6 +32,7 @@ export function RequestsPage() {
   const load = () => api<Task[]>('/seller/inbox').then(r => { setTasks(r); return r }, e => { setError(e.message); return [] as Task[] })
   useEffect(() => { load().then(r => { if (r.length && window.innerWidth > 900) setPick(keyOf(r[0])) }) }, [])
   const shown = useMemo(() => (tasks ?? []).filter(x => GROUPS.find(g => g[0] === group)![2](x.type)), [tasks, group])
+  const multi = new Set((tasks ?? []).map(x => x.outlet)).size > 1 // the outlet only when the seller sells under several (owner, 18 Dec)
   const current = (tasks ?? []).find(x => keyOf(x) === pick) ?? null
   useEffect(() => { setDeal(null); if (current?.dealId) api<Deal>(`/seller/deals/${current.dealId}`).then(setDeal, e => setError(e.message)) }, [pick])
 
@@ -58,7 +59,7 @@ export function RequestsPage() {
             <button className={`rq-item${keyOf(x) === pick ? ' on' : ''}`} aria-current={keyOf(x) === pick ? 'true' : undefined} onClick={() => { setPick(keyOf(x)); setNote('') }}>
               <span className="rq-av" aria-hidden>{(x.buyer ?? x.outlet).slice(0, 2).toUpperCase()}</span>
               <span className="rq-what"><b>{x.buyer ?? (x.interested ? t('{n} buyers interested', { n: x.interested }) : x.outlet)}</b>
-                <span className="small muted">{x.outlet}{sep}{tm(x.label)}</span>
+                <span className="small muted">{multi ? `${x.outlet}${sep}` : ''}{tm(x.label)}</span>
                 <span className="small muted">{slotWhen(x.startsAt, (x as any).channel)}</span>
                 {x.kind === 'buy_now' && <span className="small rq-kind">{t('This buyer will pay now')}</span>}
                 {x.kind === 'fixed' && <span className="small rq-kind">{t('Booked at your fixed price')}</span>}
@@ -73,7 +74,7 @@ export function RequestsPage() {
         {!current ? <p className="muted rq-empty">{t('Choose a request to see it here.')}</p> : <>
           <button className="btn rq-back" onClick={() => setPick(null)}>{t('Back to the list')}</button>
           <div className="rq-dh"><div><h2>{current.buyer ?? current.outlet}</h2>
-            <p className="muted">{current.outlet}{sep}{tm(current.label)}{sep}{slotWhen(current.startsAt, (current as any).channel)}</p></div>
+            <p className="muted">{multi ? `${current.outlet}${sep}` : ''}{tm(current.label)}{sep}{slotWhen(current.startsAt, (current as any).channel)}</p></div>
             {current.ref && <span className="small muted num">{t('Order {ref}', { ref: current.ref })}</span>}</div>
 
           {deal && <dl className="rq-facts">
