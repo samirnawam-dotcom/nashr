@@ -258,6 +258,10 @@ export const SERVER_AR: Record<string, string> = {
   "Add when bidding closes.": "أضف موعد انتهاء المزايدة.",
   "Pick the creative file type.": "اختر نوع ملف المادة الإعلانية.",
   "Bidding must close at least 3 days before the creative is due (1 day for you to decide, 2 for the buyer to pay).": "يجب أن تنتهي المزايدة قبل موعد المادة الإعلانية بثلاثة أيام على الأقل (يوم لتقرر، ويومان ليدفع المشتري).",
+  "This outlet has bids or bookings in progress. Finish or decline them first, then delete it.": "لدى هذه الوسيلة عروض أو حجوزات قيد التنفيذ. أنهِها أو ارفضها أولًا، ثم احذفها.",
+  "This ad slot has bids or bookings in progress. Finish or decline them first, then delete it.": "لدى هذه المساحة الإعلانية عروض أو حجوزات قيد التنفيذ. أنهِها أو ارفضها أولًا، ثم احذفها.",
+  "This product has bids or bookings in progress. Finish or decline them first, then delete it.": "لدى هذا المنتج عروض أو حجوزات قيد التنفيذ. أنهِها أو ارفضها أولًا، ثم احذفه.",
+  "Already listed for {}.": "معروض بالفعل في {1}.",
 }
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

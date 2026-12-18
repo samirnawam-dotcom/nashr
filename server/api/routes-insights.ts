@@ -10,7 +10,7 @@ const PAID = `('secured', 'in_review', 'issue_open', 'disputed', 'released', 'pa
 export function insightRoutes(route: RouteFn) {
   route('GET', '/api/buyer/results', ['buyer'], async ({ db, me, at }, req) => {
     const rows = (await db.query(`select d.id, d.ref, d.status, d.amount, coalesce(d.media_vat_bp, 0) vat_bp, s.label, s.starts_at, s.ends_at, brand_name(o) outlet, o.channel, o.reach,
-        p.name placement, cmp.name campaign, cl.name client, (select count(*) from proofs pr where pr.deal_id = d.id)::int proofs
+        product_name(o, p) placement, cmp.name campaign, cl.name client, (select count(*) from proofs pr where pr.deal_id = d.id)::int proofs
       from deals d join slots s on s.id = d.slot_id join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
       left join bids b on b.id = d.bid_id left join campaigns cmp on cmp.id = b.campaign_id left join clients cl on cl.id = d.client_id
       where d.buyer_id = $1 and d.status in ${PAID} and ($2::uuid is null or b.campaign_id = $2) and ($3::uuid is null or d.client_id = $3) order by s.starts_at`,
@@ -34,7 +34,7 @@ export function insightRoutes(route: RouteFn) {
   route('GET', '/api/seller/insights', ['seller'], async ({ db, me, at }) => {
     const since = new Date(at.getTime() - 90 * 86_400_000)
     // slots whose sale has finished in the last 90 days: sold, or left unsold
-    const per = (await db.query(`select p.id, p.name, brand_name(o) outlet, p.sale_type,
+    const per = (await db.query(`select p.id, product_name(o, p) as name, brand_name(o) outlet, p.sale_type,
         count(*)::int slots, count(*) filter (where s.status = 'booked')::int sold,
         coalesce(sum(d.amount) filter (where s.status = 'booked'), 0)::bigint revenue,
         coalesce(sum(s.starting_price) filter (where s.status = 'booked'), 0)::bigint asked,

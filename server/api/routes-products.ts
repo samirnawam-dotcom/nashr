@@ -1,5 +1,5 @@
 import { NotFound, type RouteFn } from './app.js'
-import { archiveProduct, archiveProgramme, bulkSlots, copyExtras, ensureProducts, listIt, repeatWeek, saveMedia, saveProduct, saveProgramme } from '../catalog/products.js'
+import { archiveMedia, archiveProduct, archiveProgramme, bulkSlots, copyExtras, ensureProducts, listIt, repeatWeek, saveMedia, saveProduct, saveProgramme } from '../catalog/products.js'
 import { MEDIA } from '../shared/media.js'
 import { AUDIENCE_KEYS } from '../shared/audiences.js'
 import { brandLogoUrl } from './routes-covers.js'
@@ -72,6 +72,8 @@ export function productRoutes(route: RouteFn) {
     if (!o) throw new NotFound()
     return { id: await saveMedia(db, { id: req.params.id, productId: o.product_id, companyId: me.actAs.companyId, m: req.body }, `seller:${me.actAs.companyId}`, at) }
   }, MEDIA_BODY)
+
+  route('POST', '/api/seller/media/:id/delete', SELLER, async ({ db, at, me }, req) => { await archiveMedia(db, req.params.id, me.actAs.companyId, `seller:${me.actAs.companyId}`, at); return { ok: true } })
 
   route('POST', '/api/seller/media/:id/programmes', SELLER, async ({ db, at, me }, req) =>
     ({ id: await saveProgramme(db, { outletId: req.params.id, companyId: me.actAs.companyId, p: req.body }, `seller:${me.actAs.companyId}`, at) }), PROGRAMME)

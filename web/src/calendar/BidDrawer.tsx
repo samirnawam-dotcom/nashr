@@ -14,6 +14,7 @@ import { CompanyCard, type CompanyProfile } from '../CompanyCard'
 import { useLive } from '../live'
 import { useCampaigns, useCurrentCampaign } from './CampaignDrawer'
 import { IndustryPick } from '../IndustryPick'
+import { AddToCampaign } from '../campaigns/AddToCampaign'
 import { BidAdvice } from '../athena/BidAdvice'
 import { BriefCheck } from '../athena/BriefCheck'
 
@@ -40,7 +41,7 @@ export function BidDrawer({ slotId, onClose, onDone }: { slotId: string; onClose
   const [error, setError] = useState(''), [done, setDone] = useState(''), [warn, setWarn] = useState(''), [busy, setBusy] = useState(false), [uploading, setUploading] = useState(false)
   // The campaign comes first (owner's buyer-side fixes): its brief and creative go with the bid unless "Edit for this bid" is chosen.
   const { list: campaigns, reload: reloadCampaigns } = useCampaigns(!guest), [campaignId, setCampaignId] = useCurrentCampaign()
-  const campaign = campaigns.find(c => c.id === campaignId), [ownBrief, setOwnBrief] = useState(false), [adding, setAdding] = useState(false), [added, setAdded] = useState('')
+  const campaign = campaigns.find(c => c.id === campaignId), [ownBrief, setOwnBrief] = useState(false)
   const editHere = !campaign || ownBrief
   function editForThisBid() { if (campaign?.brief) setBrief({ ...brief, ...campaign.brief, notes: brief.notes, fileName: campaign.brief.draftFileKey ? t('Campaign creative') : undefined }); setOwnBrief(true) }
   // Agencies: the client the booking is for (its budget, its brand safety, its receipts). A campaign made for a client decides it.
@@ -61,14 +62,6 @@ export function BidDrawer({ slotId, onClose, onDone }: { slotId: string; onClose
     setUploading(true); setError('')
     try { const u = await upload(x); setBrief({ ...brief, draftFileKey: `files/${u.id}`, fileName: u.name }) } catch (e: any) { setError(e.message) } finally { setUploading(false) }
   }
-  /** "+ Add to campaign": the product this slot belongs to goes into the chosen campaign's plan. */
-  async function addToCampaign(id = campaignId) {
-    if (!id) { setAdding(true); return }
-    setError('')
-    try { await api(`/campaigns/${id}/lines`, { method: 'POST', body: { placementId: s!.placementId, slotId } }); setCampaignId(id); setAdding(false)
-      setAdded(t('Added to {name}.', { name: campaigns.find(c => c.id === id)?.name ?? '' })); reloadCampaigns() } catch (e: any) { setError(e.message) }
-  }
-
   const load = () => api<Detail>(`/slots/${slotId}`).then(d => { setS(d); setAmount(String(d.minNextBid / 100))
     if (d.yourAutoMax) { setAuto(true); setMax('') } }, e => setError(e.message))
   // What the buyer is already committed to if every bid it leads wins and every request is accepted (a warning, never a block).
@@ -110,7 +103,7 @@ export function BidDrawer({ slotId, onClose, onDone }: { slotId: string; onClose
     : `${dayLabel(dubai(s.startsAt).date)} · ${time(s.startsAt)}${!s.endsAt ? '' : seconds(s) < 120 ? ` · ${t('{n} seconds', { n: seconds(s) })}` : `–${time(s.endsAt)}`}`
   const closes = new Date(s.closesAt)
   return (
-    <Shell onClose={onClose} title={tmTitle(s.title ?? `${s.outlet} · ${s.placement}`)} sub={[s.label !== s.placement ? tm(s.label) : '', when].filter(Boolean).join(' · ')} mark={<OutletMark name={s.brand ?? s.outlet} url={s.logoUrl} size={48} />}>
+    <Shell onClose={onClose} outlet={s.brand ?? s.outlet} title={tmTitle(s.placement && s.placement !== (s.brand ?? s.outlet) ? s.placement : s.title ?? s.outlet)} sub={[s.label !== s.placement ? tm(s.label) : '', when].filter(Boolean).join(' · ')} mark={<OutletMark name={s.brand ?? s.outlet} url={s.logoUrl} size={48} />}>
       <div className="row-flex"><SaleType t={s.saleType} /><span className="small">{status(s)}</span></div>
       {s.saleType === 'auction' && s.available && closes.getTime() - now < 3_600_000 && closes.getTime() > now && <p className="bid-countdown" role="timer" aria-live="off">
         {t('Bidding closes in {time}', { time: `${Math.floor((closes.getTime() - now) / 60_000)}:${String(Math.floor((closes.getTime() - now) / 1000) % 60).padStart(2, '0')}` })}</p>}
@@ -212,11 +205,6 @@ export function BidDrawer({ slotId, onClose, onDone }: { slotId: string; onClose
             <span className="small muted">{n ? t('If everything you lead or requested goes through') : t('Nothing else you lead or requested yet')}</span>
             <dl className="exposure-sum num"><div><dt>{t('Now')}</dt><dd>{money(exposure.total)}</dd></div><div><dt>{t('With this bid')}</dt><dd><b>{money(withThis)}</b></dd></div></dl>
             <span className="small muted">{t('Excluding VAT. Bids are binding, so plan within your budget.')}</span></div> })()}
-        {adding && <div className="bd-add" role="group" aria-label={t('Add to campaign')}>
-          {campaigns.length ? <><select aria-label={t('Campaign')} defaultValue="" onChange={e => e.target.value && addToCampaign(e.target.value)}><option value="">{t('Choose a campaign…')}</option>
-            {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><a className="small" href="/campaigns?new=1">+ {t('New campaign')}</a></>
-            : <span className="small">{t('No campaign yet.')} <a href="/campaigns?new=1">{t('New campaign')}</a></span>}</div>}
-        {added && <p className="ok small" role="status">{added} <a href={`/campaigns/${campaignId}`}>{t('Open the campaign')}</a></p>}
         {error && <p className="error" role="alert">{error}</p>}
         {done && <p className="ok" role="status">{done}</p>}
         {warn && <p className="warn" role="status">{warn}</p>}
@@ -235,7 +223,7 @@ export function BidDrawer({ slotId, onClose, onDone }: { slotId: string; onClose
               ? <button className="btn primary" disabled={busy || !briefReady} onClick={() => send(`/slots/${s.id}/book`, {}, r => r.status === 'accepted_pay_now'
                   ? t('Booked and confirmed. Pay from Bookings to secure it.') : t('Booked. The publisher confirms within 24 hours; you pay only then.'))}>{t('Book for {price}', { price: money(s.startingPrice) })}</button>
             : <button className="btn primary" disabled={busy || !briefReady} onClick={() => send(`/slots/${s.id}/interest`, amount && toFils(amount) !== s.startingPrice ? { amount: toFils(amount) } : {}, t('Interest sent. The publisher accepts one buyer before bidding closes; you will be told either way, and pay only if accepted.'))}>{t("Show interest")}</button>}
-          {s.placementId && <button type="button" className="btn plan-add" onClick={() => addToCampaign()}>+ {t('Add to campaign')}</button>}
+          {s.placementId && <span className="plan-add"><AddToCampaign placementId={s.placementId} slotId={slotId} onAdded={id => { setCampaignId(id); reloadCampaigns() }} /></span>}
           {s.buyNowPrice && s.saleType === 'auction' && <button className="btn" disabled={busy || !briefReady} onClick={() => send(`/slots/${s.id}/buy-now`, {}, t('Request sent. The publisher will reply within 24 hours.'))}>{t('Request at {price}', { price: money(s.buyNowPrice) })}</button>}
         </footer>
       </>}
@@ -245,11 +233,11 @@ export function BidDrawer({ slotId, onClose, onDone }: { slotId: string; onClose
   )
 }
 
-function Shell({ title, sub, mark, onClose, children }: { title?: string; sub?: string; mark?: React.ReactNode; onClose: () => void; children: React.ReactNode }) {
+function Shell({ title, outlet, sub, mark, onClose, children }: { title?: string; outlet?: string; sub?: string; mark?: React.ReactNode; onClose: () => void; children: React.ReactNode }) {
   return (
     <Modal onClose={onClose} label={title}>
       <aside className="drawer">
-        <header className="drawer-h">{mark}<div className="drawer-t">{title && <h2>{title}</h2>}{sub && <p className="muted small">{sub}</p>}</div>
+        <header className="drawer-h">{mark}<div className="drawer-t">{outlet && <span className="op-o">{outlet}</span>}{title && <h2>{title}</h2>}{sub && <p className="muted small">{sub}</p>}</div>
           <button className="btn" onClick={onClose} aria-label={t("Close")}>✕</button></header>
         {children}
       </aside>

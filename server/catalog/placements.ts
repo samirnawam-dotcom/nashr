@@ -87,9 +87,11 @@ const hours = (t: Date, h: number) => new Date(t.getTime() - h * 3_600_000)
 
 /** Create the bookable slots for `days` days from `fromDate` (local). Idempotent; skips airings already too late to sell. */
 export async function generateSlots(db: Db, placementId: string, fromDate: string, days: number, at: Date): Promise<number> {
-  const p = await one(db, `select p.*, o.market, c.payouts_enabled from placements p join outlets o on o.id = p.outlet_id
+  const p = await one(db, `select p.*, product_name(o, p) product_name, o.market, c.payouts_enabled from placements p join outlets o on o.id = p.outlet_id
                            join companies c on c.id = o.company_id where p.id = $1`, [placementId])
   if (!p.payouts_enabled) throw new MarketError('Slots can go live once your payout account is verified.') // brief section 11
+  // one listing a date (owner's final touches): a second request for the same product waits for the first, then finds its dates taken
+  await db.query(`select pg_advisory_xact_lock(hashtext($1))`, [placementId])
   const m = p.market as Market
   const breaks: Break[] = p.breaks
   let made = 0
@@ -115,7 +117,7 @@ export async function generateSlots(db: Db, placementId: string, fromDate: strin
     const end = p.ends_at_local ? later(p.ends_at_local.slice(0, 5)) : null
     const slots: { kind: string; label: string; startsAt: Date; endsAt: Date | null; price: number }[] =
       breaks.length === 0
-        ? [{ kind: 'single', label: p.name, startsAt: start, endsAt: end, price: p.starting_price }]
+        ? [{ kind: 'single', label: p.product_name, startsAt: start, endsAt: end, price: p.starting_price }]
         : breaks.map(b => {
             const s = b.at ? later(b.at) : start
             return { kind: 'single', label: b.label, startsAt: s, endsAt: b.seconds ? new Date(s.getTime() + b.seconds * 1000) : null, price: p.starting_price }
@@ -130,6 +132,8 @@ export async function generateSlots(db: Db, placementId: string, fromDate: strin
            auto_accept, currency, closes_at, creative_due_at, listed_at)
          select $1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
          where not ($3 = 'single' and $16::boolean and exists (select 1 from slots x where x.placement_id = $1 and x.air_date = $2::date and x.kind = 'single'))
+         and not ($3 <> 'single' and exists (select 1 from slots x where x.placement_id = $1 and x.air_date = $2::date and x.kind = $3))
+         and not ($3 = 'single' and not $16::boolean and exists (select 1 from slots x where x.placement_id = $1 and x.air_date = $2::date and x.kind = 'single' and x.label = $4 and x.dup_n = 0))
          on conflict do nothing`,
         [p.id, date, s.kind, s.label, s.startsAt, s.endsAt, p.sale_type, s.price, s.kind === 'single' ? p.buy_now_price : null,
          s.kind === 'single' ? p.reserve_price : null, p.auto_accept, p.currency, closes, hours(s.startsAt, p.creative_lead_hours), at, breaks.length === 0])
@@ -192,6 +196,17 @@ export async function updatePlacement(db: Db, placementId: string, sellerId: str
       and not exists (select 1 from bids b where b.slot_id = s.id)`,
     [p.id, e.anyBreakPrice ?? null, e.packagePrice ?? null, e.startingPrice, e.buyNowPrice ?? null, e.reservePrice ?? null, e.autoAccept ?? false,
      e.closeLeadHours, e.creativeLeadHours, at, JSON.stringify(p.breaks ?? []), e.name, p.unit])
+  await relabel(db, `p.id = $1`, p.id)
   await audit(db, actor, 'placement.updated', 'placement', p.id, { ...e, slotsUpdated: r.rowCount }, at)
   return { slotsUpdated: r.rowCount ?? 0 }
+}
+
+/**
+ * A date with no breaks carries the product's name, "Full Episode - Sponsorship / Partnership" (owner's final touches). After a rename,
+ * the dates still on sale with no bid take the new name; a date someone bid on keeps what they bid on.
+ */
+export async function relabel(db: Db, where: string, id: string) {
+  await db.query(`update slots s set label = product_name(o, p) from placements p, outlets o
+    where p.id = s.placement_id and o.id = p.outlet_id and ${where} and s.kind = 'single' and p.unit = 'day' and jsonb_array_length(coalesce(p.breaks, '[]'::jsonb)) = 0
+      and s.status = 'open' and not exists (select 1 from bids b where b.slot_id = s.id) and s.label is distinct from product_name(o, p)`, [id])
 }

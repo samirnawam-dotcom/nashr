@@ -62,7 +62,7 @@ export function CampaignDrawer({ onClose, onSeeDates }: { onClose: () => void; o
           {!c.plan.length ? <p className="empty">{t('Nothing added yet. Open a slot and press "Add to campaign", or add products from the Directory.')}</p>
             : <ul className="cd-rows">{c.plan.map(l => <li key={l.placementId}>
               <span className="cd-prod"><OutletMark name={l.brand ?? l.name} url={l.logoUrl} size={30} />
-                <span><b dir="auto">{l.title}</b><span className="small muted">{t(MEDIA_LABEL[l.channel] ?? 'Other')} · {money(l.estimated)}</span><Stage s={l.stage} /></span></span>
+                <span>{l.brand && l.name && l.name !== l.brand && <span className="op-o" dir="auto">{l.brand}</span>}<b dir="auto">{l.brand && l.name ? l.name : l.title}</b><span className="small muted">{t(MEDIA_LABEL[l.channel] ?? 'Other')} · {money(l.estimated)}</span><Stage s={l.stage} /></span></span>
               <span className="cd-acts">{l.openSlots > 0 && <button type="button" className="btn sm" onClick={() => onSeeDates(l.placementId, l.title)}>{t('Check availability')}</button>}
                 {l.stage === 'added' && <button type="button" className="btn sm" onClick={() => remove(l.placementId)} aria-label={t('Remove {name}', { name: l.title })}>✕</button>}</span>
             </li>)}</ul>}

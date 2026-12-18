@@ -7,7 +7,7 @@ import { t } from '../i18n'
 import { Thread } from './Thread'
 import './messages.css'
 
-export type Conversation = { dealId: string; ref: string; status: string; outlet: string; label: string; with: string
+export type Conversation = { dealId: string; ref: string; status: string; outlet: string; product?: string; label: string; with: string
   last: { body: string; at: string; mine: boolean }; unread: number }
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase()
@@ -48,7 +48,7 @@ export function MessagesPage({ open, role, top }: { open?: string; role: 'buyer'
                 <span className="conv-avatar" aria-hidden>{initials(c.with)}</span>
                 <span className="conv-main">
                   <span className="conv-top"><b className="conv-with">{c.with}</b><time className="conv-time small" dateTime={c.last.at}>{stamp(c.last.at)}</time></span>
-                  <span className="conv-what small muted">{c.outlet} · {tm(c.label)}</span>
+                  <span className="conv-what small muted"><span className="d-block" dir="auto">{c.outlet}</span><span dir="auto">{tm(c.product ?? c.label)}{c.product && c.label !== c.product ? ` · ${tm(c.label)}` : ''}</span></span>
                   <span className="conv-last small" dir="auto">{c.last.mine && <span className="muted">{t('You:')} </span>}{c.last.body}</span>
                 </span>
                 {c.unread > 0 && <span className="conv-badge" aria-label={t('{n} unread', { n: c.unread })}>{c.unread}</span>}
@@ -58,7 +58,7 @@ export function MessagesPage({ open, role, top }: { open?: string; role: 'buyer'
           {open && current ? <>
             <div className="conv-bar">
               <a className="btn conv-back" href="/messages"><span aria-hidden className="flip-rtl">‹</span> {t('All conversations')}</a>
-              <span className="small muted">{current.outlet} · {tm(current.label)} · <span className="num">{current.ref}</span></span>
+              <span className="small muted conv-what"><span className="d-block" dir="auto">{current.outlet}</span><span dir="auto">{tm(current.product ?? current.label)} · <span className="num">{current.ref}</span></span></span>
               <a className="btn" href={booking(current.dealId)}>{role === 'seller' ? t('Open deal') : t('Open booking')}</a>
             </div>
             <Thread dealId={current.dealId} other={current.with} side={role} />

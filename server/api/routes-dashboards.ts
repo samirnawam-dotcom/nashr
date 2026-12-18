@@ -108,8 +108,8 @@ export function dashboardRoutes(route: RouteFn) {
     const inventory = (await db.query(`select s.status, count(*)::int n from slots s join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
       where o.company_id = $1 and s.kind = 'single' and s.starts_at > $2 and s.starts_at < $2::timestamptz + interval '28 days' group by s.status`, [id, at])).rows
     const inv = Object.fromEntries(inventory.map(r => [r.status, r.n]))
-    const placements = (await db.query(`select p.name placement, brand_name(o) outlet, sum(d.amount)::bigint v, count(*)::int n from deals d ${SLOT_JOIN}
-      where d.seller_id = $1 and d.status in ${PAID} and s.starts_at > $2::timestamptz - interval '90 days' group by p.name, o.id order by v desc limit 5`, [id, at])).rows
+    const placements = (await db.query(`select product_name(o, p) placement, brand_name(o) outlet, sum(d.amount)::bigint v, count(*)::int n from deals d ${SLOT_JOIN}
+      where d.seller_id = $1 and d.status in ${PAID} and s.starts_at > $2::timestamptz - interval '90 days' group by p.id, o.id order by v desc limit 5`, [id, at])).rows
     const buyers = (await db.query(`select c.name, sum(d.amount)::bigint v, count(*)::int n from deals d join companies c on c.id = d.buyer_id
       where d.seller_id = $1 and d.status in ${PAID} and d.created_at > $2::timestamptz - interval '90 days' group by c.name order by v desc limit 5`, [id, at])).rows
     return {

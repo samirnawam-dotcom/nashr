@@ -90,7 +90,7 @@ export function clientRoutes(route: RouteFn) {
     const c = (await db.query(`select * from clients where id = $1 and buyer_id = $2`, [req.params.id, me.actAs.companyId])).rows[0]
     if (!c) throw new NotFound()
     const rows = (await db.query(
-      `select d.ref, d.status, d.amount, d.currency, s.label, s.starts_at, brand_name(o) outlet, o.channel, p.name placement, cmp.name campaign,
+      `select d.ref, d.status, d.amount, d.currency, s.label, s.starts_at, brand_name(o) outlet, o.channel, product_name(o, p) placement, cmp.name campaign,
          coalesce(d.media_vat_bp, case when sc.vat_registered then (select (value #>> '{}')::int from settings where key = 'media_vat_bp' order by valid_from desc limit 1) else 0 end) vat_bp,
          (select string_agg(x.number, ' ' order by x.issued_at) from documents x where x.deal_id = d.id and x.recipient_id = d.buyer_id) docs
        from deals d join slots s on s.id = d.slot_id join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id

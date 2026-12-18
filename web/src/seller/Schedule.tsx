@@ -8,6 +8,7 @@ import { OutletMark } from '../LogoPicker'
 import { addDays, dubai, monthGrid, todayInDubai, weekOf } from '../calendar/layout'
 import { DealStatus, SLOT_STATUS, money, when } from './common'
 import { ListingPanel, type Product } from './Listing'
+import { OutletProduct } from '../OutletProduct'
 import { SALE_TYPES, SaleIcon, saleLabel, useLatest, useNarrow } from '../calendar/CalendarPage'
 import { DateNav, FilterFold, OpsList, statusesOf, useAddress } from '../calendar/ops'
 import { CHANNEL_NAME, ICON, art } from '../media'
@@ -244,8 +245,8 @@ function DayList({ slots, open, onOpen }: { slots: SSlot[]; open: string | null;
     <span className="cc-hl num">{h < 0 ? '' : ltr(`${String(h).padStart(2, '0')}:00`)}</span>
     <div className="cc-hitems">{slots.filter(s => hourOf(s) === h).map(s =>
       <button key={s.id} type="button" className={`cc-ev f-${family(s.channel)} ${open === s.id ? 'on' : ''}`} onClick={() => onOpen(s.id)}>
-        <OutletMark name={s.brand} url={s.logoUrl} size={36} />
-        <span className="cc-what"><b>{tmTitle(s.title)}</b><span className="small muted">{[s.label !== s.placement ? tm(s.label) : '', CHANNEL_NAME[s.channel] ?? s.channel].filter(Boolean).join(sep)}</span></span>
+        <OutletProduct className="cc-what" outlet={s.brand} product={s.placement} logoUrl={s.logoUrl} size={36}
+          extra={<span className="small muted">{[s.label !== s.placement ? tm(s.label) : '', CHANNEL_NAME[s.channel] ?? s.channel].filter(Boolean).join(sep)}</span>} />
         <span className="cc-chips">{hasTime(s.channel) && <span className="cc-pill">{time(s.startsAt)}{s.endsAt && mins(s) >= 5 ? `–${time(s.endsAt)}` : ''}</span>}{hasTime(s.channel) && length(s) && <span className="cc-pill">{length(s)}</span>}
           <span className="cc-pill">{saleLabel(s.saleType)}</span></span>
         <BidChip s={s} />

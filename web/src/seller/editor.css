@@ -92,3 +92,11 @@
 .ed-copy-parts { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .ed-copy .row-flex { align-items: center; gap: 12px; }
 .ad-slot .btn.danger { color: var(--danger, #b42318); }
+/* Delete, asked first (owner's final touches) */
+.cd-box { position: fixed; inset: 22vh 50% auto auto; transform: translateX(50%); width: min(440px, calc(100vw - 32px)); display: grid; gap: 14px; }
+[dir="rtl"] .cd-box { transform: translateX(-50%); inset: 22vh auto auto 50%; }
+.cd-q { margin: 0; font-size: 16px; line-height: 1.45; }
+.cd-acts { display: flex; justify-content: flex-end; gap: 8px; }
+.cd-box .error { margin: 0; }
+.ad-slot .ad-price { font-weight: 600; margin-inline-end: 4px; }
+.ed-prow .btn.danger, .pr-acts .btn.danger { color: var(--danger, #b42318); }

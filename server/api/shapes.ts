@@ -1,3 +1,4 @@
+import { outletAndProduct } from '../shared/products.js'
 import { split } from '../core/money.js'
 import { briefChecks } from '../fulfilment/brief.js'
 
@@ -14,7 +15,7 @@ export const buyerStatus: Record<string, string> = {
 
 /** Whose it is (owner's rules round 2): the brand's name and logo, and a title that starts with the brand: "The National · Custom". */
 export const brandOf = (r: any) => { const brand = r.brand ?? r.outlet
-  return { brand, title: r.placement && r.placement !== brand ? `${brand} · ${r.placement}` : brand,
+  return { brand, title: outletAndProduct(brand, r.placement),
     logoUrl: r.brand_logo_key ? `/api/brands/${r.brand_id}/logo?v=${String(r.brand_logo_key).slice(-8)}` : r.logo_key ? `/api/outlets/${r.outlet_id}/logo?v=${r.logo_key.slice(5, 13)}` : null } }
 
 export const buyerSlot = (r: any, me: string | null) => ({

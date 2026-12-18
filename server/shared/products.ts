@@ -43,7 +43,9 @@ export const TYPE_FIELDS: Record<string, Field[]> = {
   ],
   newsletter: [days('Send days'), { key: 'format', label: 'Format', kind: 'pick', required: true, options: o(['top_sponsor', 'Top sponsor slot'], ['banner', 'Banner'], ['dedicated', 'Dedicated send']) }],
   podcast: [days('Release days'), { key: 'format', label: 'Format', kind: 'pick', required: true, options: o(['preroll', 'Pre-roll'], ['midroll', 'Mid-roll'], ['postroll', 'Post-roll'], ['host_read', 'Host read']) }, adLengthOptional],
+  // social media: the days the seller posts, like a podcast's release days (owner's final touches, 17 Dec)
   social: [
+    days('Days you post'),
     { key: 'platform', label: 'Platform', kind: 'pick', required: true, options: o(['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['x', 'X'], ['youtube', 'YouTube'], ['linkedin', 'LinkedIn'], ['snapchat', 'Snapchat']) },
     { key: 'format', label: 'Format', kind: 'pick', required: true, options: o(['post', 'Post'], ['reel', 'Reel or video'], ['story', 'Story'], ['carousel', 'Carousel']) },
   ],
@@ -117,3 +119,16 @@ export function mediaProblems(m: MediaInput): [string, string][] {
   return out
 }
 export const label = (opts: Opt[] | undefined, v: string | undefined) => !v ? '' : opts?.find(x => x[0] === v)?.[1] ?? v
+
+/**
+ * A product's name (owner's final touches, 17 Dec): "Name buyers see - Format", for example "Full Episode - Sponsorship / Partnership".
+ * A social product's format carries its platform: "Instagram · Post". An ad slot or programme takes the format's place:
+ * "Full Episode - Pre-roll". Screens that show products of several outlets put the outlet on its own line above.
+ */
+export function formatLabel(channel: string, d: Record<string, any> = {}) {
+  const f = TYPE_FIELDS[channel] ?? [], opt = (k: string) => f.find(x => x.key === k)?.options
+  return [channel === 'social' ? label(opt('platform'), d.platform) : '', label(opt('format'), d.format)].filter(Boolean).join(' · ')
+}
+export const joinName = (name: string, part?: string | null) => part && part.trim() && part.trim() !== name.trim() ? `${name} - ${part.trim()}` : name
+/** An outlet and its product on one line, where there is no room for two: "No2ta 3al Satter · Full Episode - Sponsorship / Partnership" (said once when the product carries the outlet's name). */
+export const outletAndProduct = (outlet: string, product?: string | null) => !product || product === outlet ? outlet : product.startsWith(`${outlet} - `) ? product : `${outlet} · ${product}`

@@ -2,9 +2,9 @@ import { type Db, one } from '../core/db.js'
 import { audit } from '../core/audit.js'
 import { MarketError } from '../marketplace/market.js'
 import { containsContactDetails } from '../core/contact.js'
-import { checkDeadlines, checkTimes, createPlacement, generateSlots, type Break } from './placements.js'
+import { checkDeadlines, checkTimes, createPlacement, generateSlots, relabel, type Break } from './placements.js'
 import { AUDIENCES } from '../shared/audiences.js'
-import { HAS_PROGRAMMES, PROGRAMME_FIELDS, SPEC_TYPES, TYPE_FIELDS, deadlineProblem, fieldProblems, label, mediaProblems, type MediaInput, type ProgrammeInput } from '../shared/products.js'
+import { HAS_PROGRAMMES, PROGRAMME_FIELDS, SPEC_TYPES, TYPE_FIELDS, deadlineProblem, fieldProblems, formatLabel, label, mediaProblems, type MediaInput, type ProgrammeInput } from '../shared/products.js'
 
 /*
  * Products (the brand), their media types (outlets) and programmes (placements), and listing them for dates (owner's rules).
@@ -75,15 +75,45 @@ export async function saveProduct(db: Db, a: { id?: string; companyId: string; n
   return p.id as string
 }
 
-/** Delete a product: what is not yet sold stops being sold; bookings already made carry on. */
+/**
+ * Deleting (owner's final touches, 17 Dec): an outlet, a product or an ad slot can be deleted only when nothing on it is in progress, that
+ * is no bid waiting for an answer and no booking still running. Deleting only hides it: the records stay, marked as archived, with their
+ * listings, bids, bookings and payments, for history and reports. Listings nobody bid on come off sale.
+ */
+const IN_PROGRESS = 'This product has bids or bookings in progress. Finish or decline them first, then delete it.'
+async function inProgress(db: Db, placementWhere: string, id: string) {
+  const r = await one(db, `select exists (select 1 from bids b join slots s on s.id = b.slot_id join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
+        where ${placementWhere} and b.status in ('active', 'selected') and not exists (select 1 from deals d where d.slot_id = s.id))
+      or exists (select 1 from deals d join slots s on s.id = d.slot_id join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
+        where ${placementWhere} and d.status not in ('declined', 'lapsed', 'cancelled', 'refunded', 'paid_out', 'released')) busy`, [id])
+  return !!r.busy
+}
+async function takeOffSale(db: Db, placementWhere: string, id: string) {
+  await db.query(`update slots s set status = 'blocked' from placements p, outlets o where p.id = s.placement_id and o.id = p.outlet_id and ${placementWhere}
+    and s.status = 'open' and not exists (select 1 from bids b where b.slot_id = s.id and b.status in ('active', 'selected'))`, [id])
+}
+
+/** Delete an outlet: hidden with all its products and ad slots. */
 export async function archiveProduct(db: Db, id: string, companyId: string, actor: string, at: Date) {
-  const r = await db.query(`update products set archived = true where id = $1 and company_id = $2 and not archived`, [id, companyId])
-  if (!r.rowCount) throw new MarketError('This outlet was not found.')
+  const own = (await db.query(`select id from products where id = $1 and company_id = $2 and not archived`, [id, companyId])).rows[0]
+  if (!own) throw new MarketError('This outlet was not found.')
+  if (await inProgress(db, 'o.product_id = $1', id)) throw new MarketError('This outlet has bids or bookings in progress. Finish or decline them first, then delete it.')
+  await db.query(`update products set archived = true where id = $1`, [id])
   await db.query(`update outlets set archived = true where product_id = $1`, [id])
   await db.query(`update placements p set archived = true from outlets o where o.id = p.outlet_id and o.product_id = $1`, [id])
-  await db.query(`update slots s set status = 'blocked' from placements p, outlets o where p.id = s.placement_id and o.id = p.outlet_id and o.product_id = $1
-    and s.status = 'open' and not exists (select 1 from bids b where b.slot_id = s.id)`, [id])
+  await takeOffSale(db, 'o.product_id = $1', id)
   await audit(db, actor, 'product.deleted', 'product', id, null, at)
+}
+
+/** Delete a product (one media type of an outlet): hidden with its ad slots and its listings nobody bid on. */
+export async function archiveMedia(db: Db, id: string, companyId: string, actor: string, at: Date) {
+  const own = (await db.query(`select id, name from outlets where id = $1 and company_id = $2 and not archived`, [id, companyId])).rows[0]
+  if (!own) throw new MarketError('This product was not found.')
+  if (await inProgress(db, 'o.id = $1', id)) throw new MarketError(IN_PROGRESS)
+  await db.query(`update outlets set archived = true where id = $1`, [id])
+  await db.query(`update placements set archived = true where outlet_id = $1`, [id])
+  await takeOffSale(db, 'o.id = $1', id)
+  await audit(db, actor, 'media.deleted', 'outlet', id, { name: own.name }, at)
 }
 
 export async function saveMedia(db: Db, a: { id?: string; productId: string; companyId: string; m: MediaInput }, actor: string, at: Date) {
@@ -118,6 +148,7 @@ export async function saveMedia(db: Db, a: { id?: string; productId: string; com
   if (m.audiences || m.blockedAdvertisers) await db.query(`update outlets set audiences = coalesce($2, audiences), blocked_advertisers = coalesce($3, blocked_advertisers) where id = $1`,
     [id, m.audiences ?? null, m.blockedAdvertisers ?? null])
   await syncMain(db, id!, actor, at)
+  await relabel(db, 'o.id = $1', id!)
   return id!
 }
 
@@ -135,9 +166,9 @@ async function syncMain(db: Db, outletId: string, actor: string, at: Date) {
   if (d.programmes && !main && o.channel !== 'podcast') return
   const f = TYPE_FIELDS[o.channel] ?? [], opt = (k: string) => f.find(x => x.key === k)?.options
   // named by its format (a social product by its platform too); screens put the outlet's name in front: "The National · Custom"
-  const fmt = label(opt('format'), d.format), name = [o.channel === 'social' ? label(opt('platform'), d.platform) : '', fmt].filter(Boolean).join(' · ') || o.name
+  const fmt = label(opt('format'), d.format), name = formatLabel(o.channel, d) || o.name
   const week = o.channel === 'digital' && d.runs === '1w'
-  const days: number[] = ['magazine', 'social'].includes(o.channel) ? [1, 2, 3, 4, 5, 6, 7] : (d.days?.length ? d.days : [1, 2, 3, 4, 5, 6, 7])
+  const days: number[] = o.channel === 'magazine' ? [1, 2, 3, 4, 5, 6, 7] : (d.days?.length ? d.days : [1, 2, 3, 4, 5, 6, 7])
   const timed = ['radio', 'tv'].includes(o.channel)
   const p = {
     name: name.slice(0, 80), days: week ? [days[0]] : days, startsAt: timed ? d.airStart : undefined, endsAt: timed ? d.airEnd : undefined,
@@ -193,6 +224,7 @@ export async function saveProgramme(db: Db, a: { id?: string; outletId: string; 
       [id, p.defaultPrice ?? null, JSON.stringify({ ...d, notes: p.notes ?? null, overrides: { price: p.defaultPrice ?? null, creativeDays: p.creativeDays ?? null, closeDays: p.closeDays ?? null } })])
   }
   if (podcast) await syncMain(db, a.outletId, actor, at) // the first ad slot takes over from the podcast's own item; the last one gives it back
+  await relabel(db, 'p.id = $1', id!)
   return id!
 }
 
@@ -200,8 +232,9 @@ export async function saveProgramme(db: Db, a: { id?: string; outletId: string; 
 export async function archiveProgramme(db: Db, id: string, companyId: string, actor: string, at: Date) {
   const p = (await db.query(`select p.id, p.outlet_id from placements p join outlets o on o.id = p.outlet_id where p.id = $1 and o.company_id = $2 and p.kind = 'programme' and not p.archived`, [id, companyId])).rows[0]
   if (!p) throw new MarketError('This programme was not found.')
+  if (await inProgress(db, 'p.id = $1', id)) throw new MarketError('This ad slot has bids or bookings in progress. Finish or decline them first, then delete it.')
   await db.query(`update placements set archived = true where id = $1`, [id])
-  await db.query(`update slots s set status = 'blocked' where s.placement_id = $1 and s.status = 'open' and not exists (select 1 from bids b where b.slot_id = s.id)`, [id])
+  await takeOffSale(db, 'p.id = $1', id)
   await audit(db, actor, 'programme.deleted', 'placement', id, null, at)
   await syncMain(db, p.outlet_id, actor, at)
 }
@@ -238,11 +271,16 @@ export async function listIt(db: Db, companyId: string, l: ListingInput, actor: 
     listing = $8, horizon_weeks = $9 where id = $1`, [p.id, l.saleType, l.startingPrice, l.buyNowPrice || null, l.reservePrice || null,
       breaks ? l.anyBreakPrice || null : null, breaks ? l.packagePrice || null : null, l.length === 'rolling' ? 'rolling' : 'manual', l.length === 'rolling' ? Math.min(26, l.weeks ?? 8) : p.horizon_weeks])
   const days = l.length === 'once' ? 1 : Math.min(26, l.weeks ?? 8) * 7
+  // one listing a date (owner's final touches): dates already listed are left as they are and named back
+  const taken: string[] = (await db.query(`select distinct air_date::text d from slots where placement_id = $1 and air_date >= $2::date and air_date < $2::date + $3::int order by 1`,
+    [p.id, l.from, days])).rows.map(r => r.d)
   const made = await generateSlots(db, p.id, l.from, days, at)
+  if (!made && taken.length) throw new MarketError(`Already listed for ${taken.length === 1 ? dateText(taken[0]) : `${dateText(taken[0])} to ${dateText(taken[taken.length - 1])}`}.`)
   if (l.length === 'rolling') await db.query(`update placements set listed_through = $2::date + $3::int - 1 where id = $1`, [p.id, l.from, days])
   await audit(db, actor, 'listing.created', 'placement', p.id, { from: l.from, length: l.length, weeks: l.weeks ?? null, saleType: l.saleType, startingPrice: l.startingPrice, slots: made }, at)
-  return { slots: made }
+  return { slots: made, alreadyListed: taken }
 }
+const dateText = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 /**
  * Several slots at once from the publisher's calendar: take off sale, put back, or set one starting price. The same rule as for one

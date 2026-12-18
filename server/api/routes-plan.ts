@@ -1,4 +1,5 @@
 import { AUDIENCE_KEYS } from '../shared/audiences.js'
+import { outletAndProduct } from '../shared/products.js'
 import { hidden } from './launch.js'
 import type { RouteFn } from './app.js'
 import { NotFound } from './app.js'
@@ -140,11 +141,11 @@ export function planRoutes(route: RouteFn) {
     // Athena (rules only): rank by fit to what the buyer asked (who to reach, language, time of day, their words, reach for the price)
     const athena = r.rank === 'athena', words = (v?: string) => (v ?? '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean).slice(0, 20)
     const ask = { audiences: words(r.aaud), languages: words(r.alang), dayparts: words(r.adp), words: words(r.awords), sectors: q.sectors ?? [] }
-    const rows = (await db.query(`select p.id placement_id, p.kind, p.name placement, o.name as media_name, p.sale_type, p.buy_now_price placement_buy_now, o.id outlet_id, o.product_id, o.channel,
+    const rows = (await db.query(`select p.id placement_id, p.kind, product_name(o, p) placement, o.name as media_name, p.sale_type, p.buy_now_price placement_buy_now, o.id outlet_id, o.product_id, o.channel,
         p.audiences p_aud, o.audiences o_aud, o.audience aud_text, concat_ws(' ', p.description, o.description, pr.description) about, coalesce(p.language, o.language) lang,
         o.sectors, p.starts_at_local::text starts_local,
         o.channel_other, o.reach, o.reach_unit, o.logo_key, o.logo_url, pr.logo_key brand_logo_key, brand_name(o) brand, coalesce(o.product_id, o.id) brand_key,
-        case when p.kind = 'main' then brand_name(o) || ' · ' || o.name else brand_name(o) || ' · ' || p.name end title,
+        outlet_and_product(o, p) title, product_name(o, p) product_title,
         count(*)::int on_sale, min(coalesce(s.top_amount, s.starting_price)) from_price, min(s.buy_now_price) buy_now, min(s.starts_at) next_at, min(s.closes_at) next_closes,
         count(distinct s.sale_type)::int sale_types, min(s.sale_type) one_sale_type,
         max(coalesce(pr.created_at, c.created_at)) joined,
@@ -207,7 +208,7 @@ export function planRoutes(route: RouteFn) {
     const brands = (await db.query(`select distinct coalesce(o.product_id, o.id) k ${w.from} where ${cond} and not p.archived`, w.params.slice(0, condParams))).rows.map((x: any) => x.k)
     const slug = (n: string, k: string) => n.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || k
     return { total: Math.max(0, (rows[0]?.total ?? 0) - merged), brands, items: cards.map((x: any) => ({
-      placementId: x.placement_id, title: x.title, product: x.kind === 'main' || x.kind === 'ad_slots' ? null : x.placement,
+      placementId: x.placement_id, title: x.title, product: x.kind === 'ad_slots' ? x.media_name : x.placement,
       adSlots: x.kind === 'ad_slots' ? x.ad_slots : 0, outletId: x.outlet_id, brand: x.brand, brandKey: x.brand_key, slug: slug(x.brand, x.brand_key),
       logoUrl: brandLogoUrl(x.product_id, x.brand_logo_key) ?? logoUrl({ id: x.outlet_id, logo_key: x.logo_key }) ?? x.logo_url ?? null,
       channel: x.channel, channelOther: x.channel_other, sectors: x.sectors ?? [],
@@ -357,11 +358,11 @@ export function planRoutes(route: RouteFn) {
       coalesce((select sum(d.amount) from deals d where d.campaign_id = c.id and d.status in ${LIVE}), 0)::bigint pending,
       coalesce((select sum(coalesce((select coalesce(s.top_amount, s.starting_price) from slots s where s.id = l.slot_id), p.default_price, o.default_price, p.starting_price))
         from campaign_lines l join placements p on p.id = l.placement_id
-        join outlets o on o.id = p.outlet_id where l.campaign_id = c.id), 0)::bigint estimated,
-      (select count(*)::int from campaign_lines l where l.campaign_id = c.id) lines,
+        join outlets o on o.id = p.outlet_id where l.campaign_id = c.id and not p.archived), 0)::bigint estimated,
+      (select count(*)::int from campaign_lines l join placements p on p.id = l.placement_id where l.campaign_id = c.id and not p.archived) lines,
       (select name from clients where id = c.client_id) client, (select logo_key from clients where id = c.client_id) client_logo_key,
       -- where things are: products planned with nothing bid yet, open bids and requests, accepted to pay, paid, ran
-      (select count(*)::int from campaign_lines l join placements p on p.id = l.placement_id where l.campaign_id = c.id
+      (select count(*)::int from campaign_lines l join placements p on p.id = l.placement_id where l.campaign_id = c.id and not p.archived
          and not exists (select 1 from bids b join slots s on s.id = b.slot_id where b.campaign_id = c.id and b.status in ('active', 'outbid', 'selected')
            and (case when l.slot_id is not null then b.slot_id = l.slot_id else s.placement_id = p.id end))
          and not exists (select 1 from deals d join slots s on s.id = d.slot_id where d.campaign_id = c.id and d.status not in ('declined', 'lapsed', 'cancelled', 'refunded')
@@ -450,7 +451,7 @@ export function planRoutes(route: RouteFn) {
     const next = (await nextSteps(db, me.actAs.companyId, at, c.id)).get(c.id) ?? null
     // each product in the plan: its estimated cost, and how far it has got (Added, Bid placed, Accepted, Paid, Ran)
     const lines = (await db.query(
-      `select p.id placement_id, p.kind, p.name, o.id outlet_id, o.channel, o.default_price, p.default_price p_default, p.starting_price,
+      `select p.id placement_id, p.kind, product_name(o, p) as name, o.id outlet_id, o.channel, o.default_price, p.default_price p_default, p.starting_price,
          pr.id brand_id, brand_name(o) brand, coalesce(pr.logo_key, null) brand_logo_key, o.logo_key outlet_logo_key, l.added_at,
          (select count(*)::int from slots s where s.placement_id = p.id and s.status = 'open' and s.closes_at > $2) open_slots,
          coalesce((select sum(d.amount) from deals d join slots s on s.id = d.slot_id where s.placement_id = p.id and d.campaign_id = $1 and d.status in ${BOOKED}), 0)::bigint as committed,
@@ -461,13 +462,13 @@ export function planRoutes(route: RouteFn) {
                 or exists (select 1 from deals d join slots s on s.id = d.slot_id where s.placement_id = p.id and d.campaign_id = $1 and d.status = 'awaiting_seller') then 'bid'
               else 'added' end stage
        from campaign_lines l join placements p on p.id = l.placement_id join outlets o on o.id = p.outlet_id left join products pr on pr.id = o.product_id
-       where l.campaign_id = $1 order by brand_name(o), p.name`, [c.id, at])).rows
+       where l.campaign_id = $1 and not p.archived order by brand_name(o), p.name`, [c.id, at])).rows
     const deals = (await db.query(
-      `select d.id, d.ref, d.status, d.amount, s.label, s.starts_at, brand_name(o) outlet, o.channel, p.name placement from deals d join slots s on s.id = d.slot_id
+      `select d.id, d.ref, d.status, d.amount, s.label, s.starts_at, brand_name(o) outlet, o.channel, product_name(o, p) placement from deals d join slots s on s.id = d.slot_id
        join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id where d.campaign_id = $1 order by s.starts_at`, [c.id])).rows
     const once = new Set<string>(), products = lines.filter((l: any) => !once.has(l.placement_id) && once.add(l.placement_id))
     return { ...card(c), next,
-      plan: products.map(l => ({ placementId: l.placement_id, productId: l.outlet_id, brandId: l.brand_id, title: `${l.brand ?? ''} · ${l.name}`.replace(/^ · /, ''),
+      plan: products.map(l => ({ placementId: l.placement_id, productId: l.outlet_id, brandId: l.brand_id, title: outletAndProduct(l.brand ?? '', l.name),
         brand: l.brand, name: l.name, kind: l.kind, channel: l.channel, logoUrl: brandLogoUrl(l.brand_id, l.brand_logo_key) ?? logoUrl({ id: l.outlet_id, logo_key: l.outlet_logo_key }),
         estimated: Number(l.p_default ?? l.default_price ?? l.starting_price), committed: Number(l.committed), stage: l.stage, openSlots: l.open_slots })),
       bookings: deals.map(d => ({ id: d.id, ref: d.ref, status: buyerStatus[d.status] ?? d.status, price: Number(d.amount), label: d.label, startsAt: d.starts_at,
@@ -505,7 +506,7 @@ export function planRoutes(route: RouteFn) {
     const from = iso(r.from) ?? new Date(at.getTime() - 7 * 86_400_000), to = iso(r.to) ?? new Date(at.getTime() + 62 * 86_400_000)
     const uuid = (v?: string) => v && /^[0-9a-f-]{36}$/i.test(v) ? v : null
     const campaign = uuid(r.campaign), client = uuid(r.client)
-    const cols = `p.id placement_id, p.name placement, p.kind, o.id outlet_id, o.channel, o.logo_key, pr.id brand_id, pr.logo_key brand_logo_key,
+    const cols = `p.id placement_id, product_name(o, p) placement, p.kind, o.id outlet_id, o.channel, o.logo_key, pr.id brand_id, pr.logo_key brand_logo_key,
       brand_name(o) brand, coalesce(o.product_id, o.id) brand_key`
     const joins = `join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id left join products pr on pr.id = o.product_id`
     // bookings: every deal still going or done (declined, lapsed, cancelled and refunded ones are not on the plan any more)
@@ -513,41 +514,41 @@ export function planRoutes(route: RouteFn) {
         from deals d join slots s on s.id = d.slot_id ${joins}
         where d.buyer_id = $1 and d.status not in ('declined', 'lapsed', 'cancelled', 'refunded') and s.starts_at >= $2 and s.starts_at < $3
           and ($4::uuid is null or d.campaign_id = $4) and ($5::uuid is null or d.client_id = $5)`, [b, from, to, campaign, client])).rows
-    // open bids and offers with no deal yet: the buyer's own highest on each listing
-    const bids = (await db.query(`select distinct on (s.id) s.id slot_id, s.sale_type, s.top_buyer_id, s.closes_at, s.starts_at, s.label, bd.kind, bd.amount, bd.campaign_id, bd.client_id, ${cols}
+    // bids and offers with no deal yet (owner's final touches): the buyer's own highest on each listing, still open or closed and waiting
+    const bids = (await db.query(`select distinct on (s.id) s.id slot_id, s.sale_type, s.top_buyer_id, s.closes_at, s.starts_at, s.label, s.status slot_status, bd.kind, bd.amount, bd.campaign_id, bd.client_id, ${cols}
         from bids bd join slots s on s.id = bd.slot_id ${joins}
-        where bd.buyer_id = $1 and bd.status in ('active', 'outbid') and bd.kind in ('bid', 'auto', 'interest') and s.status = 'open' and s.closes_at > $6
+        where bd.buyer_id = $1 and bd.status in ('active', 'outbid', 'selected') and bd.kind in ('bid', 'auto', 'interest') and s.status in ('open', 'awaiting_choice', 'awaiting_seller')
           and s.starts_at >= $2 and s.starts_at < $3 and ($4::uuid is null or bd.campaign_id = $4) and ($5::uuid is null or bd.client_id = $5)
           and not exists (select 1 from deals d where d.slot_id = s.id and d.buyer_id = $1)
-        order by s.id, bd.amount desc`, [b, from, to, campaign, client, at])).rows
-    // planned: products in a campaign with nothing bid or booked on them yet in that campaign, on the date chosen or the next one on sale
+        order by s.id, bd.amount desc`, [b, from, to, campaign, client])).rows
+    // planned (owner's final touches, 17 Dec): every listing in a campaign shows on its own date. A line for a chosen date is that
+    // date; a line for a product is each of its dates on sale in this period, within the campaign's dates. Dates the buyer has bid
+    // on or booked show as those instead. A product with nothing on sale at all shows once on the campaign's first day.
     const planned = (await db.query(`select l.campaign_id, k.client_id, k.start_date::text start_text, ns.id slot_id, ns.starts_at, ns.closes_at, ns.label,
           coalesce(ns.top_amount, ns.starting_price, p.default_price, o.default_price, p.starting_price) amount, ${cols}
         from campaign_lines l join campaigns k on k.id = l.campaign_id join placements p on p.id = l.placement_id join outlets o on o.id = p.outlet_id
         left join products pr on pr.id = o.product_id
-        left join lateral (select s.* from slots s where (l.slot_id is not null and s.id = l.slot_id)
-            or (l.slot_id is null and s.placement_id = p.id and s.status = 'open' and s.closes_at > $6
-                and s.starts_at >= greatest($6, coalesce(k.start_date::timestamp at time zone 'Asia/Dubai', $6))
-                and (k.end_date is null or s.starts_at < (k.end_date + 1)::timestamp at time zone 'Asia/Dubai'))
-            order by (s.id = l.slot_id) desc nulls last, s.starts_at limit 1) ns on true
-        where k.buyer_id = $1 and k.status = 'active' and ($4::uuid is null or k.id = $4) and ($5::uuid is null or k.client_id = $5)
-          -- planned and not yet bid on: a dated line, nothing on that date; an undated one, nothing on that product in this campaign
-          and not exists (select 1 from bids bd join slots s2 on s2.id = bd.slot_id where bd.buyer_id = $1 and bd.campaign_id = k.id
-                          and (case when l.slot_id is not null then bd.slot_id = l.slot_id else s2.placement_id = p.id end) and bd.status in ('active', 'outbid', 'selected'))
-          and not exists (select 1 from deals d join slots s2 on s2.id = d.slot_id where d.buyer_id = $1 and d.campaign_id = k.id
-                          and (case when l.slot_id is not null then d.slot_id = l.slot_id else s2.placement_id = p.id end) and d.status not in ('declined', 'lapsed', 'cancelled', 'refunded'))
-          and coalesce(ns.starts_at, k.start_date::timestamp at time zone 'Asia/Dubai') >= $2
-          and coalesce(ns.starts_at, k.start_date::timestamp at time zone 'Asia/Dubai') < $3`, [b, from, to, campaign, client, at])).rows
+        left join lateral (select s.* from slots s where s.placement_id = p.id and s.starts_at >= $2 and s.starts_at < $3
+            and ((l.slot_id is not null and s.id = l.slot_id)
+              or (l.slot_id is null and s.status = 'open' and s.closes_at > $6
+                and s.starts_at >= coalesce(k.start_date::timestamp at time zone 'Asia/Dubai', $2)
+                and (k.end_date is null or s.starts_at < (k.end_date + 1)::timestamp at time zone 'Asia/Dubai')))) ns on true
+        where k.buyer_id = $1 and k.status = 'active' and not p.archived and ($4::uuid is null or k.id = $4) and ($5::uuid is null or k.client_id = $5)
+          and (ns.id is not null or (l.slot_id is null and not exists (select 1 from slots s3 where s3.placement_id = p.id and s3.status = 'open' and s3.closes_at > $6)
+               and coalesce(k.start_date::timestamp at time zone 'Asia/Dubai', l.added_at) >= $2 and coalesce(k.start_date::timestamp at time zone 'Asia/Dubai', l.added_at) < $3))
+          and not exists (select 1 from bids bd where bd.buyer_id = $1 and bd.slot_id = ns.id and bd.status in ('active', 'outbid', 'selected'))
+          and not exists (select 1 from deals d where d.buyer_id = $1 and d.slot_id = ns.id and d.status not in ('declined', 'lapsed', 'cancelled', 'refunded'))`, [b, from, to, campaign, client, at])).rows
     const DEAL: Record<string, string> = { awaiting_seller: 'waiting', awaiting_payment: 'pay', secured: 'paid', in_review: 'ran', issue_open: 'ran', disputed: 'ran',
       released: 'completed', paid_out: 'completed' }
-    const base = (x: any) => ({ placementId: x.placement_id, product: x.kind === 'main' ? x.brand : x.placement, brand: x.brand, brandKey: x.brand_key, channel: x.channel,
+    const base = (x: any) => ({ placementId: x.placement_id, product: x.placement, brand: x.brand, brandKey: x.brand_key, channel: x.channel,
       logoUrl: brandLogoUrl(x.brand_id, x.brand_logo_key) ?? logoUrl({ id: x.outlet_id, logo_key: x.logo_key }), label: x.label ?? null, campaignId: x.campaign_id ?? null })
     let items = [
       ...deals.map(x => ({ ...base(x), status: DEAL[x.status] ?? 'waiting', at: x.starts_at, price: Number(x.amount), deadline: x.status === 'released' || x.status === 'paid_out' ? null : x.next_deadline_at,
         slotId: x.slot_id, dealId: x.deal_id, clientId: x.client_id })),
-      ...bids.map(x => ({ ...base(x), status: x.kind === 'interest' ? 'waiting' : x.top_buyer_id === b ? 'lead' : 'outbid', at: x.starts_at, price: Number(x.amount),
+      ...bids.map(x => ({ ...base(x), status: x.kind === 'interest' || x.slot_status !== 'open' || new Date(x.closes_at) <= at ? 'waiting' : x.top_buyer_id === b ? 'lead' : 'outbid', at: x.starts_at, price: Number(x.amount),
         deadline: x.closes_at, slotId: x.slot_id, dealId: null, clientId: x.client_id })),
-      ...planned.map(x => ({ ...base(x), status: 'added', at: x.starts_at ?? (x.start_text ? new Date(`${x.start_text}T12:00:00+04:00`) : at),
+      ...planned.filter((x, i, all) => all.findIndex(y => y.placement_id === x.placement_id && y.slot_id === x.slot_id && y.campaign_id === x.campaign_id) === i)
+        .map(x => ({ ...base(x), status: 'added', at: x.starts_at ?? (x.start_text ? new Date(`${x.start_text}T12:00:00+04:00`) : at),
         price: x.amount == null ? null : Number(x.amount), deadline: x.closes_at ?? null, slotId: x.slot_id ?? null, dealId: null, clientId: x.client_id })),
     ]
     const statuses = (r.status ?? '').split(',').filter(Boolean)
@@ -598,7 +599,7 @@ export function planRoutes(route: RouteFn) {
     const q = { ...parseQuery({ sectors: sectors.join(','), market: 'AE' }, buyer, (start > at ? start : at).toISOString(), end.toISOString()), open: true }
     q.to = end.toISOString()
     const w = where(q, at)
-    const rows = (await db.query(`select p.id placement_id, p.kind, p.name placement, o.id outlet_id, o.product_id, o.channel, o.reach, o.logo_key, o.logo_url, pr.logo_key brand_logo_key,
+    const rows = (await db.query(`select p.id placement_id, p.kind, product_name(o, p) placement, o.id outlet_id, o.product_id, o.channel, o.reach, o.logo_key, o.logo_url, pr.logo_key brand_logo_key,
         brand_name(o) brand, coalesce(o.product_id, o.id) brand_key, p.audiences p_aud, o.audiences o_aud, o.audience aud_text,
         concat_ws(' ', p.description, o.description, pr.description) about, coalesce(p.language, o.language) lang, o.sectors, p.starts_at_local::text starts_local,
         count(*)::int on_sale, (array_agg(s.id order by s.starts_at))[1:20] slot_ids, (array_agg(s.starts_at order by s.starts_at))[1:20] slot_ats,
@@ -623,7 +624,7 @@ export function planRoutes(route: RouteFn) {
     })
     const shares = b.shares && Object.keys(b.shares).length ? b.shares : undefined
     const plan = planBudget(cands, budget, { channels: r.channels, shares })
-    const line = (x: PlanCandidate) => ({ placementId: x.placementId, slotId: x.slotId, title: x.kind === 'main' ? x.brand : `${x.brand} · ${x.placement}`, brand: x.brand,
+    const line = (x: PlanCandidate) => ({ placementId: x.placementId, slotId: x.slotId, title: outletAndProduct(x.brand, x.placement), brand: x.brand,
       channel: x.channel, logoUrl: (x as any).logoUrl, saleType: x.saleType, price: x.price, estimate: estimate(x), at: x.slotAt, onSale: x.onSale, why: x.why })
     const parts = plan.map(p => ({ channel: p.channel, share: p.share, amount: p.amount, count: p.count, picks: p.picks.map(line), spare: p.spare.map(line) }))
     return { read, question: null, parts, total: parts.reduce((n, p) => n + p.picks.reduce((m, x) => m + x.estimate, 0), 0) }

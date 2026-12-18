@@ -249,12 +249,12 @@ export function ProductCardView({ p, onBuy, guest, onSaved, layout }: { p: Produ
     <button type="button" className="btn sm primary" onClick={() => onBuy(p)}>{verb(p.saleType)}</button>
     {!guest && <AddToCampaign placementId={p.placementId} small />}</span>
   if (layout === 'list') return <tr>
-    <td><span className="row-flex"><OutletMark name={p.brand} url={p.logoUrl} size={28} /><span><b dir="auto">{p.title}</b><span className="small muted d-block">{media}{sectors && ` · ${sectors}`}</span></span></span></td>
+    <td><span className="row-flex"><OutletMark name={p.brand} url={p.logoUrl} size={28} /><span><span className="op-o d-block" dir="auto">{p.brand}</span><b dir="auto">{p.product ?? p.title}</b><span className="small muted d-block">{media}{sectors && ` · ${sectors}`}</span></span></span></td>
     <td><span className="tag"><SaleIcon k={p.saleType} />{saleLabel(p.saleType)}</span></td>
     <td className="r num">{money(p.price)}</td><td className="small">{t('{n} on sale', { n: p.onSale })} · {next}{reachTag && <> {reachTag}</>}{p.why && <div className="pc-why"><Owl size={14} /><span>{whyText(p)}</span></div>}</td><td>{actions}</td></tr>
   return <article className="card prod-card">
     <div className="row-flex pc-head"><OutletMark name={p.brand} url={p.logoUrl} size={40} />
-      <div className="pc-name"><a href={`/directory/${p.slug}`}><b dir="auto">{p.title}</b></a><span className="small muted">{media} · <bdi>{p.brand}</bdi></span>
+      <div className="pc-name"><span className="op-o" dir="auto">{p.brand}</span><a href={`/directory/${p.slug}`}><b dir="auto">{p.product ?? p.title}</b></a><span className="small muted">{media}</span>
         {sectors && <span className="pc-sectors small" title={sec.map(x => t(x)).join(sep)}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6" /></svg><span>{sectors}</span></span>}</div>
       {!guest && onSaved && <ShopStar brandKey={p.brandKey} name={p.brand} saved={p.saved} onChange={v => onSaved(p.brandKey, v)} />}</div>
     <div className="row-flex pc-tags"><span className="tag"><SaleIcon k={p.saleType} />{saleLabel(p.saleType)}<Tip text={GLOSSARY[p.saleType as 'auction' | 'fixed' | 'quick_sale'] ?? GLOSSARY.quick_sale} label={saleLabel(p.saleType)} /></span>

@@ -29,7 +29,7 @@ const brief = { type: 'object', additionalProperties: false, properties: {
 
 // Before acceptance, VAT is previewed from the publisher's VAT status; acceptance freezes it on the deal.
 const DEAL_SQL = `select d.*, (select c.status from creatives c where c.deal_id = d.id order by c.version desc limit 1) creative_status, (select e.note from deal_events e where e.deal_id = d.id and e.event in ('decline', 'expire', 'lapse', 'cancel_by_seller', 'cancel_by_buyer', 'creative_missed', 'proof_missed', 'supersede') order by e.id desc limit 1) status_note,
-  s.label, s.starts_at, s.creative_due_at, brand_name(o) outlet, o.channel, p.name placement, (select name from clients where id = d.client_id) client, coalesce(d.media_vat_bp, case when sc.vat_registered then (select (value #>> '{}')::int from settings where key = 'media_vat_bp' order by valid_from desc limit 1) else 0 end) vat_bp from deals d join slots s on s.id = d.slot_id
+  s.label, s.starts_at, s.creative_due_at, brand_name(o) outlet, o.channel, product_name(o, p) placement, (select name from clients where id = d.client_id) client, coalesce(d.media_vat_bp, case when sc.vat_registered then (select (value #>> '{}')::int from settings where key = 'media_vat_bp' order by valid_from desc limit 1) else 0 end) vat_bp from deals d join slots s on s.id = d.slot_id
                   join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id join companies sc on sc.id = d.seller_id`
 
 // Only markets that are open can be browsed or booked; KSA is "coming soon" (brief section 14).
@@ -79,7 +79,7 @@ export function buyerRoutes(route: RouteFn) {
   route('GET', '/api/slots/:id', [...BUYER, 'admin', 'guest'], async ({ db, me, at }, req) => {
     const company = me?.actAs.companyId ?? null
     const r = (await db.query(
-      `select s.*, p.name placement, p.description placement_description, p.specs placement_specs, p.language placement_language, p.unit placement_unit, o.blocked_industries, o.company_id seller_company, o.id outlet_id, brand_name(o) outlet, o.logo_key, o.channel, o.sectors, o.audience, o.reach, o.reach_unit, coalesce(nullif(p.details->>'notes', ''), o.notes) notes,
+      `select s.*, product_name(o, p) placement, p.description placement_description, p.specs placement_specs, p.language placement_language, p.unit placement_unit, o.blocked_industries, o.company_id seller_company, o.id outlet_id, brand_name(o) outlet, o.logo_key, o.channel, o.sectors, o.audience, o.reach, o.reach_unit, coalesce(nullif(p.details->>'notes', ''), o.notes) notes,
          pr.id brand_id, pr.name brand, pr.logo_key brand_logo_key, (select count(*)::int from bids b where b.slot_id = s.id) bids
        from slots s join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id left join products pr on pr.id = o.product_id where s.id = $1 and s.status <> 'blocked' and ${OPEN_MARKET}`, [req.params.id])).rows[0]
     if (!r) throw new NotFound()
@@ -124,7 +124,7 @@ export function buyerRoutes(route: RouteFn) {
   // time left. A paid booking moves to Reports → Bookings and a lost bid leaves, so neither is listed.
   route('GET', '/api/buyer/my-bids', BUYER, async ({ db, me, at }) => {
     const b = me.actAs.companyId
-    const cols = `p.name placement, brand_name(o) outlet, o.id outlet_id, o.logo_key, pr.id brand_id, pr.name brand, pr.logo_key brand_logo_key, o.channel, s.starts_at, s.label`
+    const cols = `product_name(o, p) placement, brand_name(o) outlet, o.id outlet_id, o.logo_key, pr.id brand_id, pr.name brand, pr.logo_key brand_logo_key, o.channel, s.starts_at, s.label`
     const joins = `join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id left join products pr on pr.id = o.product_id`
     // open auctions and quick-sale offers: the buyer's own highest bid on each slot
     const open = (await db.query(`select distinct on (s.id) s.id slot_id, s.sale_type, s.top_buyer_id, s.closes_at, bd.kind, bd.amount, ${cols}
@@ -134,7 +134,7 @@ export function buyerRoutes(route: RouteFn) {
     // requests and won auctions with the publisher, and accepted bookings to pay
     const deals = (await db.query(`select d.id deal_id, d.status, d.amount, d.next_deadline_at, s.id slot_id, ${cols}
         from deals d join slots s on s.id = d.slot_id ${joins} where d.buyer_id = $1 and d.status in ('awaiting_seller', 'awaiting_payment')`, [b])).rows
-    const line = (r: any) => ({ slotId: r.slot_id, title: brandOf(r).title, logoUrl: brandOf(r).logoUrl, channel: r.channel, startsAt: r.starts_at, label: r.label })
+    const line = (r: any) => ({ slotId: r.slot_id, title: brandOf(r).title, brand: brandOf(r).brand, product: r.placement ?? null, logoUrl: brandOf(r).logoUrl, channel: r.channel, startsAt: r.starts_at, label: r.label })
     const items = [
       ...open.map(r => ({ ...line(r), amount: Number(r.amount), endsAt: r.closes_at, dealId: null,
         status: r.kind === 'interest' ? 'waiting' : r.top_buyer_id === b ? 'lead' : 'outbid' })),

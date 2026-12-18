@@ -1,4 +1,6 @@
 import { navigate } from '../nav'
+import { formatLabel, joinName } from '../../../server/shared/products'
+import { tmTitle } from '../i18n-server'
 import { Modal } from '../Modal'
 import { AthenaPanel } from '../athena/Owl'
 import { PAGES, breadcrumb, siteUrl, useMeta } from '../seo'
@@ -194,7 +196,7 @@ function CompareBar() {
       <header className="drawer-h"><h2>{t('Compare')}</h2><button className="btn" onClick={() => setOpen(false)} aria-label={t('Close')}>✕</button></header>
       <div className="table-wrap"><table className="table cmp-table"><tbody>
         <tr><th scope="row">{t('Outlet')}</th>{list.map(x => <td key={x.placementId}><span className="row-flex"><OutletMark name={x.outlet} url={x.logoUrl} size={30} /><b>{x.outlet}</b></span></td>)}</tr>
-        <tr><th scope="row">{t('Product')}</th>{list.map(x => <td key={x.placementId}>{x.product}</td>)}</tr>
+        <tr><th scope="row">{t('Product')}</th>{list.map(x => <td key={x.placementId} dir="auto">{tmTitle(x.product)}</td>)}</tr>
         <tr><th scope="row">{t('Media type')}</th>{list.map(x => <td key={x.placementId}>{CHANNEL_NAME[x.channel] ?? x.channel}</td>)}</tr>
         <tr><th scope="row">{t('Sale type')}</th>{list.map(x => <td key={x.placementId}><span className="tag"><SaleIcon k={x.saleType} />{saleLabel(x.saleType)}</span></td>)}</tr>
         <tr><th scope="row">{t('Starting price')}</th>{list.map(x => <td key={x.placementId} className="num">{money(x.price)}</td>)}</tr>
@@ -242,11 +244,14 @@ export function OutletPage({ id }: { id: string }) {
   }, [o])
   if (!o) return <main>{error ? <p className="error">{error}</p> : <p className="muted">{t("Loading…")}</p>}</main>
   const groups = [...new Set(o.products.map(p => p.channel))]
-  const cmp = (p: BuyerProduct, s: Sell): CompareItem => ({ placementId: s.id, outlet: o.name, logoUrl: o.logoUrl, product: s.kind === 'main' ? p.name : `${p.name} · ${s.name}`, channel: p.channel,
+  // a product's name (owner's final touches): "Full Episode - Sponsorship / Partnership"; an ad slot's: "Full Episode - Pre-roll"
+  const pname = (p: BuyerProduct) => joinName(p.name, p.sellable.find(x => x.kind === 'main')?.name ?? formatLabel(p.channel, (p as any).details ?? {}))
+  const sname = (p: BuyerProduct, s: Sell) => s.kind === 'main' ? pname(p) : joinName(p.name, s.name)
+  const cmp = (p: BuyerProduct, s: Sell): CompareItem => ({ placementId: s.id, outlet: o.name, logoUrl: o.logoUrl, product: sname(p, s), channel: p.channel,
     saleType: s.saleType, price: s.price, creativeDays: s.creativeDays, audience: p.audience, sectors: p.sectors ?? [], reach: p.reach, reachUnit: p.reachUnit })
   const quoteOnly = !o.onNashr && !o.comingSoon
   const shown: Tab = quoteOnly ? 'about' : tab
-  const sellable = o.products.flatMap(p => p.sellable.map(x => ({ id: x.id, name: x.kind === 'main' ? p.name : `${p.name} · ${x.name}` })))
+  const sellable = o.products.flatMap(p => p.sellable.map(x => ({ id: x.id, name: sname(p, x) })))
   const TABS: [Tab, string][] = [['about', t('About')], ['products', t('Products')], ['calendar', t('Calendar')]]
   return (
     <main className="narrow wide">
@@ -297,7 +302,7 @@ export function OutletPage({ id }: { id: string }) {
               <div className="dp-main">
                 <button type="button" className="dp-open" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : p.id)}>
                   <img className="dp-cover" src={p.coverUrl ?? art(p.channel, 'card')} alt="" width={96} height={60} loading="lazy" />
-                  <span className="dp-what"><b dir="auto">{p.name}</b>{p.description && <span className="small muted dp-desc" dir="auto">{p.description}</span>}
+                  <span className="dp-what"><b dir="auto">{pname(p)}</b>{p.description && <span className="small muted dp-desc" dir="auto">{p.description}</span>}
                     <span className="small muted">{mediaName(p)}{p.onSale > 0 ? ` · ${t('{n} on sale', { n: p.onSale })}` : ` · ${t('Nothing on sale now')}`}</span></span></button>
                 <span className="dp-price num">{p.defaultPrice != null ? money(p.defaultPrice) : '—'}<small>{t('Starting price')}</small></span>
                 <span className="dp-acts">

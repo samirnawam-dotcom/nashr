@@ -77,7 +77,7 @@ export function sellerDeskRoutes(route: RouteFn, deps: { provider: PaymentProvid
     const outlet = typeof req.query.outlet === 'string' && /^[0-9a-f-]{36}$/.test(req.query.outlet) ? req.query.outlet : null
     const from = new Date(at.getTime() - days * 86_400_000), prev = new Date(from.getTime() - days * 86_400_000)
     // Rates are fixed when the publisher accepts; before that, the publisher's current commission and VAT give the expected figures.
-    const deals = (await db.query(`select d.*, o.id outlet_id, brand_name(o) outlet, o.channel, p.name placement, s.label, s.starts_at, c.name buyer,
+    const deals = (await db.query(`select d.*, o.id outlet_id, brand_name(o) outlet, o.channel, product_name(o, p) placement, s.label, s.starts_at, c.name buyer,
         (select min(e.at) from deal_events e where e.deal_id = d.id and e.event = 'pay') paid_at,
         coalesce(d.commission_bp, (select (value #>> '{}')::int from settings where key = 'commission:' || d.seller_id order by valid_from desc limit 1),
           (select (value #>> '{}')::int from settings where key = 'default_commission_bp' order by valid_from desc limit 1)) commission_bp,
@@ -149,7 +149,7 @@ export function sellerDeskRoutes(route: RouteFn, deps: { provider: PaymentProvid
 
   // One slot for the seller's calendar panel: bids by company (buyers' contact details never), deals, reserve.
   route('GET', '/api/seller/slots/:id', SELLER, async ({ db, me, at }, req) => {
-    const s = (await db.query(`select s.*, p.name placement, o.id outlet_id, brand_name(o) outlet, o.channel, o.logo_key, o.audience, o.reach, o.reach_unit, coalesce(nullif(p.details->>'notes', ''), o.notes) notes,
+    const s = (await db.query(`select s.*, product_name(o, p) placement, o.id outlet_id, brand_name(o) outlet, o.channel, o.logo_key, o.audience, o.reach, o.reach_unit, coalesce(nullif(p.details->>'notes', ''), o.notes) notes,
         pr.id brand_id, pr.name brand, pr.logo_key brand_logo_key from slots s join placements p on p.id = s.placement_id
         join outlets o on o.id = p.outlet_id left join products pr on pr.id = o.product_id where s.id = $1 and o.company_id = $2`, [req.params.id, me.actAs.companyId])).rows[0]
     if (!s) throw new NotFound()

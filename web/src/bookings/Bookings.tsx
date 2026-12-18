@@ -1,4 +1,5 @@
 import { navigate } from '../nav'
+import { OutletProduct } from '../OutletProduct'
 import { Resolution, type Dispute } from '../Resolution'
 import { useEffect, useState } from 'react'
 import { api, upload, type Client, type Rating } from '../api'
@@ -51,7 +52,7 @@ export function BookingsPage() {
       {deals && deals.length > 0 && <div className="table-wrap card"><table className="table">
         <thead><tr><th>{t("Order")}</th><th>{t("Listing")}</th>{clients.length > 0 && <th>{t('Client')}</th>}<th>{t("Runs")}</th><th className="r">{t("Total")}</th><th>{t("Status")}</th></tr></thead>
         <tbody>{shown.map(d => <tr key={d.id} onClick={() => (navigate(`/bookings/${d.id}`))}>
-          <td className="num">{d.ref}</td><td dir="auto">{listingName(d.outlet, d.placement, d.label, tm)}</td>{clients.length > 0 && <td className="small"><bdi>{d.client ?? '—'}</bdi></td>}<td className="num">{slotWhen(d.startsAt, (d as any).channel)}</td>
+          <td className="num">{d.ref}</td><td dir="auto"><OutletProduct outlet={d.outlet} product={d.placement} extra={d.label && d.label !== d.placement ? <span className="small muted">{tm(d.label)}</span> : undefined} /></td>{clients.length > 0 && <td className="small"><bdi>{d.client ?? '—'}</bdi></td>}<td className="num">{slotWhen(d.startsAt, (d as any).channel)}</td>
           <td className="r num">{money(d.total, d.currency)}</td><td><Status s={shownStatus(d)} /></td></tr>)}</tbody>
       </table></div>}
     </main>

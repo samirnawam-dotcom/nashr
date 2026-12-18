@@ -1,3 +1,4 @@
+import { outletAndProduct } from '../shared/products.js'
 import type pg from 'pg'
 import { NotFound, type RouteFn } from './app.js'
 import { minNextBid } from '../core/money.js'
@@ -80,7 +81,7 @@ async function guard(db: pg.PoolClient, now: Date) {
   for (const r of (await db.query(`with med as (select o.channel, percentile_cont(0.5) within group (order by d.amount) m, count(*) n
         from deals d join slots s on s.id = d.slot_id join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
         where ${SOLD} and d.created_at > $1::timestamptz - interval '180 days' group by o.channel having count(*) >= 5)
-      select distinct on (p.id) p.id, brand_name(o) outlet, p.name placement, s.starting_price::bigint price, med.m::bigint median, o.company_id
+      select distinct on (p.id) p.id, brand_name(o) outlet, product_name(o, p) placement, s.starting_price::bigint price, med.m::bigint median, o.company_id
       from slots s join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id join med on med.channel = o.channel
       where s.status = 'open' and s.closes_at > $1 and (s.starting_price > med.m * 5 or s.starting_price * 5 < med.m) limit 5`, [now])).rows)
     out.push({ key: `guard:price:${r.id}:${r.price}`, kind: 'guard_price', data: { outlet: r.outlet, placement: r.placement, price: Number(r.price), median: Number(r.median) }, href: `/accounts/${r.company_id}`, at: null })
@@ -97,7 +98,7 @@ async function guard(db: pg.PoolClient, now: Date) {
 export function athenaRoutes(route: RouteFn) {
   // Bid advice for one auction slot: the closest group with enough sales (this product, then this outlet, then this media type).
   route('GET', '/api/slots/:id/advice', ['buyer', 'admin'], async ({ db, at: now }, req) => {
-    const s = (await db.query(`select s.id, s.sale_type, s.starting_price, s.top_amount, s.placement_id, s.starts_at, s.closes_at, p.outlet_id, o.channel, brand_name(o) outlet, p.name placement
+    const s = (await db.query(`select s.id, s.sale_type, s.starting_price, s.top_amount, s.placement_id, s.starts_at, s.closes_at, p.outlet_id, o.channel, brand_name(o) outlet, product_name(o, p) placement
       from slots s join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id where s.id = $1`, [req.params.id])).rows[0]
     if (!s) throw new NotFound()
     if (s.sale_type !== 'auction') return { advice: null }
@@ -212,14 +213,14 @@ export function athenaRoutes(route: RouteFn) {
 
   // "Ask Athena about this" on a product: what it sold for, where its next auction usually ends, what is on sale, the season.
   route('GET', '/api/athena/product/:id', ['buyer', 'admin', 'seller'], async ({ db, at: now }, req) => {
-    const p = (await db.query(`select p.id, p.name, p.kind, p.sale_type, brand_name(o) brand, o.channel, o.id outlet_id, o.name outlet_name from placements p join outlets o on o.id = p.outlet_id
+    const p = (await db.query(`select p.id, p.name, product_name(o, p) pname, p.kind, p.sale_type, brand_name(o) brand, o.channel, o.id outlet_id, o.name outlet_name from placements p join outlets o on o.id = p.outlet_id
       where p.id = $1 and not p.archived`, [req.params.id])).rows[0]
     if (!p) throw new NotFound()
     const next = (await db.query(`select s.id, s.starts_at, s.closes_at, s.sale_type, s.starting_price, s.top_amount, count(*) over ()::int n from slots s
       where s.placement_id = $1 and s.status = 'open' and s.closes_at > $2 order by s.starts_at limit 1`, [p.id, now])).rows[0]
     const xs = await sales(db, 'p.id = $2', [p.id], now), media = xs.length >= ENOUGH ? null : await sales(db, 'o.channel = $2', [p.channel], now)
     const forecast = next && next.sale_type === 'auction' ? await forecastFor(db, { ...next, channel: p.channel }, now) : null
-    return { title: p.kind === 'main' ? p.brand : `${p.brand} · ${p.name}`, channel: p.channel, saleType: next?.sale_type ?? p.sale_type, slug: slugOf(p.outlet_name, p.outlet_id),
+    return { title: outletAndProduct(p.brand, p.pname), channel: p.channel, saleType: next?.sale_type ?? p.sale_type, slug: slugOf(p.outlet_name, p.outlet_id),
       onSale: next?.n ?? 0, next: next ? { at: next.starts_at, closes: next.closes_at, price: Number(next.top_amount ?? next.starting_price) } : null,
       sold: xs.length >= ENOUGH ? { n: xs.length, low: at(xs, .25), high: at(xs, .75), median: at(xs, .5) } : null,
       media: media && media.length >= ENOUGH ? { n: media.length, low: at(media, .25), high: at(media, .75) } : null,
@@ -240,7 +241,7 @@ export function athenaRoutes(route: RouteFn) {
     const outlets = pick((await db.query(`select o.id, brand_name(o) as name, o.name outlet_name, o.name_ar, o.channel, (select count(*)::int from placements p where p.outlet_id = o.id and not p.archived) products
       from outlets o limit 3000`)).rows.flatMap((r: any) => [r, ...(r.name_ar ? [{ ...r, name: r.name_ar }] : [])]), 4)
       .map((r: any) => ({ name: r.name, slug: slugOf(r.outlet_name, r.id), channel: r.channel, products: r.products }))
-    const products = pick((await db.query(`select p.id, case when p.kind = 'main' then brand_name(o) else brand_name(o) || ' · ' || p.name end as name, o.name outlet_name, o.id outlet_id,
+    const products = pick((await db.query(`select p.id, outlet_and_product(o, p) as name, o.name outlet_name, o.id outlet_id,
         (select min(coalesce(s.top_amount, s.starting_price)) from slots s where s.placement_id = p.id and s.status = 'open') price
       from placements p join outlets o on o.id = p.outlet_id where not p.archived limit 5000`)).rows, 4)
       .map((r: any) => ({ id: r.id, name: r.name, slug: slugOf(r.outlet_name, r.outlet_id), price: r.price == null ? null : Number(r.price) }))
@@ -269,7 +270,7 @@ export function athenaRoutes(route: RouteFn) {
     const company = me.actAs.companyId
     if (me.actAs.role === 'buyer') {
       // outbid on slots still open, with no live bid of theirs left on them
-      for (const r of (await db.query(`select distinct on (s.id) s.id, s.closes_at, s.label, brand_name(o) outlet, p.name placement
+      for (const r of (await db.query(`select distinct on (s.id) s.id, s.closes_at, s.label, brand_name(o) outlet, product_name(o, p) placement
           from bids b join slots s on s.id = b.slot_id join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
           where b.buyer_id = $1 and b.status = 'outbid' and s.status = 'open' and s.closes_at > $2
             and not exists (select 1 from bids b2 where b2.slot_id = s.id and b2.buyer_id = $1 and b2.status = 'active')
@@ -278,7 +279,7 @@ export function athenaRoutes(route: RouteFn) {
       // Athena watches each running campaign: a planned product that can no longer be had in the campaign's dates (its date went
       // to someone else or closed, or nothing of it is left on sale) gets the closest replacement, ready to swap in one tap.
       const lost = (await db.query(`select c.id campaign_id, c.name campaign, c.start_date::text start_d, c.end_date::text end_d, c.brief->>'industry' industry,
-          l.placement_id, l.slot_id, p.name placement, brand_name(o) outlet, o.channel, coalesce(p.default_price, o.default_price, p.starting_price)::bigint estimate
+          l.placement_id, l.slot_id, product_name(o, p) placement, brand_name(o) outlet, o.channel, coalesce(p.default_price, o.default_price, p.starting_price)::bigint estimate
         from campaign_lines l join campaigns c on c.id = l.campaign_id join placements p on p.id = l.placement_id join outlets o on o.id = p.outlet_id
         where c.buyer_id = $1 and c.status = 'active' and c.end_date >= ($2::timestamptz at time zone 'Asia/Dubai')::date
           and not exists (select 1 from deals d join slots s on s.id = d.slot_id where d.buyer_id = $1 and s.placement_id = l.placement_id
@@ -288,7 +289,7 @@ export function athenaRoutes(route: RouteFn) {
                                 and s.starts_at >= c.start_date::timestamp at time zone 'Asia/Dubai' and s.starts_at < (c.end_date + 1)::timestamp at time zone 'Asia/Dubai') end)
         limit 8`, [company, now])).rows
       for (const r of lost) {
-        const alt = (await db.query(`select p.id placement_id, s.id slot_id, p.name placement, brand_name(o) outlet, coalesce(s.top_amount, s.starting_price)::bigint price, s.starts_at
+        const alt = (await db.query(`select p.id placement_id, s.id slot_id, product_name(o, p) placement, brand_name(o) outlet, coalesce(s.top_amount, s.starting_price)::bigint price, s.starts_at
           from slots s join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
           where o.channel = $1 and s.status = 'open' and s.closes_at > $2 and not p.archived
             and s.starts_at >= $3::date::timestamp at time zone 'Asia/Dubai' and s.starts_at < ($4::date + 1)::timestamp at time zone 'Asia/Dubai'
@@ -308,7 +309,7 @@ export function athenaRoutes(route: RouteFn) {
       const waiting = (await db.query(`select count(*)::int n, min(d.next_deadline_at) as by from deals d where d.seller_id = $1 and d.status = 'awaiting_seller'`, [company])).rows[0]
       if (waiting.n) items.push({ key: `requests:${waiting.n}`, kind: 'requests', data: { n: waiting.n }, href: '/inbox', at: waiting.by })
       // dates closing within two days with no bids yet
-      for (const r of (await db.query(`select p.id, p.name placement, brand_name(o) outlet, count(*)::int n, min(s.closes_at) closes
+      for (const r of (await db.query(`select p.id, product_name(o, p) placement, brand_name(o) outlet, count(*)::int n, min(s.closes_at) closes
           from slots s join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
           where o.company_id = $1 and s.status = 'open' and s.closes_at between $2 and $2::timestamptz + interval '2 days'
             and not exists (select 1 from bids b where b.slot_id = s.id) group by p.id, o.id order by min(s.closes_at) limit 10`, [company, now])).rows)
@@ -328,7 +329,7 @@ export function athenaRoutes(route: RouteFn) {
         items.push({ key: `season:${season.key}:${season.from}`, kind: 'season', data: { season: { name: season.name, nameAr: season.nameAr }, from: season.from, to: season.to, n: mine.n, uplift }, href: '/schedule', at: null })
       }
       // the best way to sell each product, from how it has sold: auctions with hardly any competition, or fixed prices that sell out
-      for (const r of (await db.query(`select p.id, p.name placement, brand_name(o) outlet, p.sale_type,
+      for (const r of (await db.query(`select p.id, product_name(o, p) placement, brand_name(o) outlet, p.sale_type,
           count(*) filter (where s.closes_at < $2)::int closed, count(*) filter (where s.closes_at < $2 and s.status = 'booked')::int sold,
           avg((select count(distinct b.buyer_id) from bids b where b.slot_id = s.id)) filter (where s.closes_at < $2 and s.sale_type = 'auction') bidders
         from placements p join outlets o on o.id = p.outlet_id join slots s on s.placement_id = p.id
@@ -348,14 +349,14 @@ export function athenaRoutes(route: RouteFn) {
           and o.channel in (select o2.channel from outlets o2 where o2.company_id = $2)`, [now, company])).rows[0]
       if (lead?.days != null) {
         const days = Number(lead.days)
-        for (const r of (await db.query(`select p.id, p.name placement, brand_name(o) outlet, count(*)::int n, min(s.closes_at) closes from slots s join placements p on p.id = s.placement_id
+        for (const r of (await db.query(`select p.id, product_name(o, p) placement, brand_name(o) outlet, count(*)::int n, min(s.closes_at) closes from slots s join placements p on p.id = s.placement_id
             join outlets o on o.id = p.outlet_id where o.company_id = $1 and s.status = 'open' and s.sale_type = 'auction'
               and s.closes_at between $2::timestamptz + interval '2 days' and $2::timestamptz + make_interval(secs => $3::float8 * 86400)
               and not exists (select 1 from bids b where b.slot_id = s.id) group by p.id, o.id order by min(s.closes_at) limit 5`, [company, now, Math.max(2.5, days)])).rows)
           items.push({ key: `atrisk:${r.id}:${r.n}`, kind: 'at_risk', data: { outlet: r.outlet, placement: r.placement, n: r.n, closes: r.closes, days: Math.round(days * 10) / 10 }, href: '/schedule', at: r.closes })
       }
       // products asking well above what similar products sold for, and not selling
-      for (const r of (await db.query(`select p.id, p.name placement, brand_name(o) outlet, o.channel, min(s.starting_price)::bigint price
+      for (const r of (await db.query(`select p.id, product_name(o, p) placement, brand_name(o) outlet, o.channel, min(s.starting_price)::bigint price
           from slots s join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
           where o.company_id = $1 and s.status = 'open' and s.sale_type = 'auction' and s.closes_at > $2 and not p.archived
             and not exists (select 1 from bids b join slots s2 on s2.id = b.slot_id where s2.placement_id = p.id and b.created_at > $2::timestamptz - interval '21 days')

@@ -70,7 +70,7 @@ export function where(q: Query, now: Date) {
 }
 
 /** A slot row with its bid count and whether this buyer has bid, in one pass rather than a query per row. */
-const SLOT_COLUMNS = `s.*, p.name placement, o.id outlet_id, brand_name(o) outlet, o.channel, o.sectors, coalesce(o.blocked_industries, '{}') blocked, o.audience, ${AUDIENCES_SQL} audiences, o.logo_key, pr.id brand_id, pr.name brand, pr.logo_key brand_logo_key, c.name company, coalesce(bc.n, 0)::int bids, coalesce(bc.mine, false) mine,
+const SLOT_COLUMNS = `s.*, product_name(o, p) placement, o.id outlet_id, brand_name(o) outlet, o.channel, o.sectors, coalesce(o.blocked_industries, '{}') blocked, o.audience, ${AUDIENCES_SQL} audiences, o.logo_key, pr.id brand_id, pr.name brand, pr.logo_key brand_logo_key, c.name company, coalesce(bc.n, 0)::int bids, coalesce(bc.mine, false) mine,
   (select d.id from deals d where d.slot_id = s.id order by d.created_at desc limit 1) deal_id`
 const BID_COUNTS = (me: string) => `left join lateral (select count(*) n, bool_or(b.buyer_id = ${me}) mine from bids b where b.slot_id = s.id and b.status <> 'withdrawn') bc on true`
 
@@ -99,7 +99,7 @@ export async function listSlots(db: Db, q: Query, sort: Sort, offset: number, li
 /** Each programme on each day as one block for the week and day grids: when it runs, how many slots, from what price. */
 export async function programmes(db: Db, q: Query, now: Date) {
   const w = where(q, now), me = w.add(q.me), at = w.add(now)
-  return (await db.query(`select o.id outlet_id, brand_name(o) outlet, o.channel, p.id placement_id, p.name placement, ${DUBAI}::date::text date,
+  return (await db.query(`select o.id outlet_id, brand_name(o) outlet, o.channel, p.id placement_id, product_name(o, p) placement, ${DUBAI}::date::text date,
       min(s.starts_at) starts_at, max(coalesce(s.ends_at, s.starts_at)) ends_at, bool_and(${ALL_DAY}) all_day, count(*)::int slots,
       count(*) filter (where s.status = 'open' and s.closes_at > ${at})::int open, min(${PRICE}) from_price, sum(coalesce(bc.n, 0))::int bids,
       coalesce(bool_or(s.top_buyer_id = ${me}), false) leads, coalesce(bool_or(bc.mine), false) mine,
@@ -233,7 +233,7 @@ export async function rows(db: Db, q: Query, grain: RowGrain, sort: OutletSort, 
   const OPEN = `(s.status = 'open' and s.closes_at > ${at})`
   const BUCKET = grain === 'week' ? `date_trunc('week', ${DUBAI})::date::text` : `${DUBAI}::date::text`
   const cells = (await db.query(`select ${BRAND} brand_key, coalesce(pr.name, brand_name(o)) brand, pr.id brand_id, pr.logo_key brand_logo_key, o.id outlet_id, o.logo_key,
-      o.channel, p.id placement_id, p.name placement, ${POPULAR} popular, ${BUCKET} col,
+      o.channel, p.id placement_id, product_name(o, p) placement, ${POPULAR} popular, ${BUCKET} col,
       count(*)::int slots, count(*) filter (where ${OPEN})::int on_sale, min(${PRICE}) filter (where ${OPEN}) price,
       coalesce(sum(bc.n) filter (where ${OPEN}), 0)::int bids, min(s.closes_at) filter (where ${OPEN}) closes_at,
       coalesce(bool_or(${OPEN} and s.top_buyer_id = ${me}), false) leads,

@@ -9,7 +9,7 @@ import { dubai } from './layout'
 import { t } from '../i18n'
 import { tmTitle } from '../i18n-server'
 
-type Line = { slotId: string; title: string; logoUrl: string | null; channel: string; startsAt: string; label: string; amount: number
+type Line = { slotId: string; title: string; brand?: string; product?: string | null; logoUrl: string | null; channel: string; startsAt: string; label: string; amount: number
   endsAt: string | null; dealId: string | null; status: 'lead' | 'outbid' | 'waiting' | 'pay' }
 
 const STATUS: Record<Line['status'], [string, string]> = { lead: ['You lead', 'lead'], outbid: ['Outbid', 'outbid'], waiting: ['Waiting for seller', 'soon'], pay: ['Accepted, pay now', 'pay'] }
@@ -66,8 +66,8 @@ export function MyBids({ onOpen, reload, narrow, folded }: { onOpen: (slotId: st
           const go = () => { if (narrow) setOpenRaw(false); i.status === 'pay' && i.dealId ? navigate(`/bookings/${i.dealId}`) : onOpen(i.slotId) }
           return <li key={`${i.slotId}-${i.dealId ?? ''}`} className={`mb-line ${i.status}`}>
             <button type="button" className="mb-row" onClick={go}>
-              <OutletMark name={i.title} url={i.logoUrl} size={28} />
-              <span className="mb-what"><b dir="auto">{tmTitle(i.title)}</b>
+              <OutletMark name={i.brand ?? i.title} url={i.logoUrl} size={28} />
+              <span className="mb-what">{i.brand && i.product && i.product !== i.brand ? <><span className="op-o" dir="auto">{i.brand}</span><b dir="auto">{tmTitle(i.product)}</b></> : <b dir="auto">{tmTitle(i.title)}</b>}
                 <span className="small muted">{i.channel ? slotWhen(i.startsAt, i.channel) : dayLabel(dubai(i.startsAt).date, { day: 'numeric', month: 'short' })}</span>
                 <span className="mb-meta"><span className={`dot ${cls}`}>{t(label)}</span><span className="num">{money(i.amount)}</span></span>
                 {i.endsAt && <span className="small muted">{left(i.endsAt, now)}</span>}</span>

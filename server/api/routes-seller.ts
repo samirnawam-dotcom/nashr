@@ -33,7 +33,7 @@ const reason = { type: 'object', required: ['reason'], properties: { reason: { t
 // Before acceptance the money preview uses the rates that acceptance would freeze: the publisher's own rate or the default.
 const DEAL_SQL = `select d.*, d.status = 'awaiting_payment' and exists (select 1 from money_ops m where m.deal_id = d.id and m.kind = 'charge' and m.status = 'failed')
     and not exists (select 1 from money_ops m where m.deal_id = d.id and m.kind = 'charge' and m.status in ('pending', 'requires_action', 'succeeded')) payment_failed,
-  s.label, s.starts_at, s.reserve_price, o.channel, o.sectors, brand_name(o) outlet, p.name placement, bc.name buyer_name, b.brief, coalesce(d.media_vat_bp, case when sc.vat_registered then (select (value #>> '{}')::int from settings where key = 'media_vat_bp' order by valid_from desc limit 1) else 0 end) vat_bp,
+  s.label, s.starts_at, s.reserve_price, o.channel, o.sectors, brand_name(o) outlet, product_name(o, p) placement, bc.name buyer_name, b.brief, coalesce(d.media_vat_bp, case when sc.vat_registered then (select (value #>> '{}')::int from settings where key = 'media_vat_bp' order by valid_from desc limit 1) else 0 end) vat_bp,
     coalesce((select (value #>> '{}')::int from settings where key = 'commission:' || d.seller_id order by valid_from desc limit 1),
              (select (value #>> '{}')::int from settings where key = 'default_commission_bp' order by valid_from desc limit 1)) default_commission_bp
   from deals d join slots s on s.id = d.slot_id join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id
@@ -69,7 +69,7 @@ const otherBids = async (db: pg.PoolClient, d: any) => (await db.query(
 
 export function sellerRoutes(route: RouteFn) {
   route('GET', '/api/seller/slots', SELLER, async ({ db, me }, req) => (await db.query(
-    `select s.*, p.name placement, o.id outlet_id, brand_name(o) outlet, o.channel, o.logo_key, pr.id brand_id, pr.name brand, pr.logo_key brand_logo_key, (select count(*)::int from bids b where b.slot_id = s.id) bids from slots s
+    `select s.*, product_name(o, p) placement, o.id outlet_id, brand_name(o) outlet, o.channel, o.logo_key, pr.id brand_id, pr.name brand, pr.logo_key brand_logo_key, (select count(*)::int from bids b where b.slot_id = s.id) bids from slots s
      join placements p on p.id = s.placement_id join outlets o on o.id = p.outlet_id left join products pr on pr.id = o.product_id
      where o.company_id = $1 and ($2::timestamptz is null or s.starts_at >= $2) and ($3::timestamptz is null or s.starts_at < $3) order by s.starts_at`,
     [me.actAs.companyId, req.query.from ?? null, req.query.to ?? null])).rows.map(sellerSlot))

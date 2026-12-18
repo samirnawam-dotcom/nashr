@@ -20,6 +20,7 @@ import { Ic, daysText, onSale } from './Products'
 import './products.css'
 import './editor.css'
 import { ProductSummary } from '../products/Summary'
+import { ConfirmDelete } from './ConfirmDelete'
 
 /*
  * An outlet's page (owner's fixes round 2). The outlet is the brand: its name, logo, description and anything else buyers should
@@ -329,24 +330,24 @@ function ItemForm({ s, channel, onSaved, onCancel }: { s: Sellable; channel: str
  * A podcast's ad slots (owner's fixes, 4 Dec): optional; each is a row with its name, ad type, ad length and price, and Edit, Delete
  * and List. With none, the podcast sells as one item at its own price; the first ad slot takes over from that.
  */
-function AdSlots({ m, prog, setProg, listing, setListing, products, onChanged, onError }: { m: Media; prog: string | null; setProg: (v: string | null) => void
-  listing: string | null; setListing: (v: string | null) => void; products: Product[]; onChanged: (msg: string) => Promise<void>; onError: (e: string) => void }) {
+type Ask = (q: string, run: () => Promise<void>) => void
+function AdSlots({ m, prog, setProg, listing, setListing, products, onChanged, ask }: { m: Media; prog: string | null; setProg: (v: string | null) => void
+  listing: string | null; setListing: (v: string | null) => void; products: Product[]; onChanged: (msg: string) => Promise<void>; ask: Ask }) {
   const slots = m.sellable.filter(s => s.kind === 'programme')
-  async function remove(s: Sellable) {
-    if (!confirm(t('Delete the ad slot {name}? Dates not yet bid on come off sale; bookings already made carry on.', { name: s.name }))) return
-    try { await api(`/seller/programmes/${s.id}/delete`, { method: 'POST', body: {} }); await onChanged(t('Ad slot deleted.')) } catch (e: any) { onError(tm(e.message)) }
-  }
+  const remove = (s: Sellable) => ask(t('Delete {name}? It will be removed from your products and from the Directory.', { name: s.name }),
+    async () => { await api(`/seller/programmes/${s.id}/delete`, { method: 'POST', body: {} }); await onChanged(t('Ad slot deleted.')) })
   return <div className="ed-progs">
-    <div className="ed-mh"><h3>{t('Ad slots')}</h3>{prog !== `new-${m.id}` && <button type="button" className="btn" onClick={() => setProg(`new-${m.id}`)}>+ {t('Add ad slot')}</button>}</div>
+    <div className="ed-mh"><h3>{t('Ad slots')} {slots.length > 0 && <span className="num muted">({slots.length})</span>}</h3>{prog !== `new-${m.id}` && <button type="button" className="btn" onClick={() => setProg(`new-${m.id}`)}>+ {t('Add ad slot')}</button>}</div>
     {!slots.length && prog !== `new-${m.id}` && <p className="small muted">{t('No ad slots. The podcast is sold as one item at its own price. Add ad slots to sell pre-rolls, mid-rolls and the like separately.')}</p>}
     {prog === `new-${m.id}` && <ProgrammeForm media={m} onCancel={() => setProg(null)} onSaved={() => onChanged(t('Ad slot saved.'))} />}
     {slots.map(s => prog === s.id ? <ProgrammeForm key={s.id} media={m} p={s} onCancel={() => setProg(null)} onSaved={() => onChanged(t('Ad slot saved.'))} />
-      : <div key={s.id} className="ed-prow ad-slot"><span><b dir="auto">{s.name}</b><span className="small muted" dir="auto">{[s.details?.adType ?? s.format, s.details?.adLength, money(s.defaultPrice ?? s.startingPrice)].filter(Boolean).join(' · ')}
-          {s.openSlots > 0 ? ` · ${t('{n} on sale', { n: s.openSlots })}` : ''}</span></span>
+      : <div key={s.id} className="ed-prow ad-slot"><span><b dir="auto">{s.name}</b><span className="small muted" dir="auto">{[s.details?.adType ?? s.format, s.details?.adLength].filter(Boolean).join(' · ')}</span></span>
+        <span className="ad-price num">{money(s.defaultPrice ?? s.startingPrice)}</span>
+        <span className={`pt-pill ${s.openSlots > 0 ? 'good' : 'mute'}`}>{s.openSlots > 0 ? t('{n} on sale', { n: s.openSlots }) : t('Not listed')}</span>
         <button type="button" className="btn" onClick={() => setProg(s.id)}>{t('Edit')}</button>
         <button type="button" className="btn danger" onClick={() => remove(s)}>{t('Delete')}</button>
-        <button type="button" className="btn primary" onClick={() => setListing(`p-${s.id}`)}>{t('List')}</button></div>)}
-    {slots.map(s => listing === `p-${s.id}` && <ListingPanel key={`l-${s.id}`} products={products} placementId={s.id} onClose={() => setListing(null)} onDone={() => onChanged(t('Listed.'))} />)}
+        <button type="button" className="btn primary" onClick={() => setListing(listing === `p-${s.id}` ? null : `p-${s.id}`)}>{t('List')}</button></div>)}
+    {slots.map(s => listing === `p-${s.id}` && <ListingPanel key={`l-${s.id}`} products={[{ ...products[0], media: [m] }]} placementId={s.id} onClose={() => setListing(null)} onDone={() => onChanged(t('Listed.'))} />)}
   </div>
 }
 
@@ -357,6 +358,7 @@ export function ProductEditorPage({ id }: { id?: string }) {
   const [editing, setEditing] = useState<string | null>(q.get('add') ? 'new' : q.get('media')), [prog, setProg] = useState<string | null>(null), [listing, setListing] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(q.get('open')), [outletForm, setOutletForm] = useState(!id), [newLogo, setNewLogo] = useState<Blob | null>(null)
   const [dup, setDup] = useState<Media | undefined>(undefined) // Duplicate: the new-product form, filled from this one
+  const [asking, setAsking] = useState<{ q: string; run: () => Promise<void> } | null>(null), ask: Ask = (q, run) => setAsking({ q, run })
   // an outlet's own id, or any of its products' or programmes' ids (the calendar's Edit opens the outlet that way)
   const find = (r: Product[]) => r.find(x => x.id === id) ?? r.find(x => x.media.some(m => m.id === id || m.sellable.some(s => s.id === id)))
   const load = () => api<Product[]>('/seller/products').then(r => { setAll(r); return r }, e => { setError(e.message); return [] as Product[] })
@@ -374,10 +376,12 @@ export function ProductEditorPage({ id }: { id?: string }) {
         navigate(`/listings/p/${r.id}?add=1`) }
     } catch (e: any) { setError(tm(e.message)) } finally { setBusy(false) }
   }
-  async function remove() {
-    if (!p || !confirm(t('Delete {name}? What is not yet sold stops being sold; bookings already made carry on.', { name: p.name }))) return
-    try { await api(`/seller/products/${p.id}/delete`, { method: 'POST', body: {} }); navigate('/listings') } catch (e: any) { setError(tm(e.message)) }
-  }
+  const remove = () => p && ask(t('Delete {name}? It will be removed from your products and from the Directory.', { name: p.name }),
+    async () => { await api(`/seller/products/${p.id}/delete`, { method: 'POST', body: {} }); navigate('/listings') })
+  const removeMedia = (m: Media) => ask(t('Delete {name}? It will be removed from your products and from the Directory.', { name: m.name }),
+    async () => { await api(`/seller/media/${m.id}/delete`, { method: 'POST', body: {} }); await load(); setNote(t('Product deleted.')) })
+  const removeProg = (s: Sellable) => ask(t('Delete {name}? It will be removed from your products and from the Directory.', { name: s.name }),
+    async () => { await api(`/seller/programmes/${s.id}/delete`, { method: 'POST', body: {} }); await load(); setNote(t('Programme deleted.')) })
   if (id && !all) return <main>{error ? <p className="error">{error}</p> : <p className="muted">{t('Loading…')}</p>}</main>
   // an address for an outlet that is not there (deleted, or an old link): say so rather than offer a blank form
   if (id && !p) return <main className="nf"><span className="nf-code num" aria-hidden>404</span><h1>{t('Not found')}</h1><p className="muted">{t('This page does not exist, or it has moved.')}</p><a className="btn primary" href="/listings">{t('Products')}</a></main>
@@ -388,6 +392,7 @@ export function ProductEditorPage({ id }: { id?: string }) {
     <div className="pt-head"><div><h1>{p ? p.name : t('Add outlet')}</h1><p className="muted">{t('The outlet is your brand. Add each product it sells; for radio, TV and podcasts, add programmes if you sell by show.')}</p></div></div>
     <ol className="ed-steps" aria-label={t('Steps')}><li className={p ? 'done' : 'now'}>{t('Outlet')}</li><li className={p && p.media.length ? 'done' : p ? 'now' : ''}>{t('Products')}</li><li className={p?.media.some(m => m.sellable.some(s => s.openSlots > 0)) ? 'done' : ''}>{t('List it')}</li></ol>
     {error && <p className="error" role="alert">{error}</p>}{note && <p className="ok" role="status">{note}</p>}
+    {asking && <ConfirmDelete question={asking.q} onDelete={asking.run} onClose={() => setAsking(null)} />}
 
     {p && !outletForm ? <section className="card ed-outlet">
       <OutletMark name={p.name} url={p.logoUrl} size={56} />
@@ -428,27 +433,28 @@ export function ProductEditorPage({ id }: { id?: string }) {
                 <span className="pr-acts"><a className="btn sm" href={`/schedule?view=week&q=${encodeURIComponent(p.name)}`}>{t('Calendar')}</a>
                   {(one || m.sellable.length > 0) && <button type="button" className="btn primary sm" onClick={() => { setOpen(m.id); setListing(listing === m.id ? null : m.id) }}>{t('List')}</button>}
                   <button type="button" className="btn sm" onClick={() => setEditing(m.id)}>{t('Edit')}</button>
-                  <button type="button" className="btn sm" title={t('A new product with the same details. Change the name and what is different.')} onClick={() => { setDup(m); setEditing('new'); scrollTo({ top: 0, behavior: 'smooth' }) }}>{t('Duplicate')}</button></span>
+                  <button type="button" className="btn sm" title={t('A new product with the same details. Change the name and what is different.')} onClick={() => { setDup(m); setEditing('new'); scrollTo({ top: 0, behavior: 'smooth' }) }}>{t('Duplicate')}</button>
+                  <button type="button" className="btn sm danger" onClick={() => removeMedia(m)}>{t('Delete')}</button></span>
               </div>
               {listing === m.id && m.sellable.length > 0 && <div className="ed-listnow"><ListingPanel products={[{ ...p, media: [m] }]} placementId={one?.id} onClose={() => setListing(null)} onDone={load} /></div>}
               {isOpen && <ProductSummary m={m} />}
               {isOpen && items && <div className="ed-progs">
                 <div className="ed-mh"><h3>{t('What it sells')}</h3></div>
                 {m.sellable.map(s => prog === s.id ? <ItemForm key={s.id} s={s} channel={m.channel} onCancel={() => setProg(null)} onSaved={async n => { await load(); setProg(null); setNote(n > 0 ? t(n === 1 ? 'Saved. 1 date on sale was updated.' : 'Saved. {n} dates on sale were updated.', { n }) : t('Saved.')) }} />
-                  : <div key={s.id} className="ed-prow"><span><b dir="auto">{p.name} · {s.name}</b><span className="small muted">{s.days?.length ? daysText(s.days) : ''} · {money(s.startingPrice)}{s.openSlots > 0 ? ` · ${t('{n} on sale', { n: s.openSlots })}` : ''}</span></span>
+                  : <div key={s.id} className="ed-prow"><span><b dir="auto">{s.name}</b><span className="small muted">{s.days?.length ? daysText(s.days) : ''} · {money(s.startingPrice)}{s.openSlots > 0 ? ` · ${t('{n} on sale', { n: s.openSlots })}` : ''}</span></span>
                   <button type="button" className="btn" onClick={() => setProg(s.id)}>{t('Edit')}</button><button type="button" className="btn primary" onClick={() => setListing(`p-${s.id}`)}>{t('List')}</button></div>)}
                 {m.sellable.map(s => listing === `p-${s.id}` && <ListingPanel key={`l-${s.id}`} products={[p]} placementId={s.id} onClose={() => setListing(null)} onDone={load} />)}
               </div>}
               {isOpen && m.channel === 'podcast' && <AdSlots m={m} prog={prog} setProg={setProg} listing={listing} setListing={setListing} products={[p]}
-                onChanged={async (msg: string) => { await load(); setProg(null); setNote(msg) }} onError={setError} />}
+                onChanged={async (msg: string) => { await load(); setProg(null); setListing(null); setNote(msg) }} ask={ask} />}
               {isOpen && byProgramme && m.channel !== 'podcast' && <div className="ed-progs">
                 <div className="ed-mh"><h3>{t('Programmes')}</h3>{prog !== `new-${m.id}` && <button type="button" className="btn" onClick={() => setProg(`new-${m.id}`)}>+ {t('Add a programme')}</button>}</div>
                 {!m.sellable.length && prog !== `new-${m.id}` && <p className="small muted">{t('Sold by programme, but no programme added yet.')}</p>}
                 {prog === `new-${m.id}` && <ProgrammeForm media={m} onCancel={() => setProg(null)} onSaved={async () => { await load(); setProg(null); setNote(t('Programme saved.')) }} />}
                 {m.sellable.filter(s => s.kind === 'programme').map(s => prog === s.id ? <ProgrammeForm key={s.id} media={m} p={s} onCancel={() => setProg(null)} onSaved={async () => { await load(); setProg(null); setNote(t('Programme saved.')) }} />
-                  : <div key={s.id} className="ed-prow"><span><b dir="auto">{p.name} · {s.name}</b><span className="small muted">{s.days?.length ? daysText(s.days) : ''}{s.startsAt ? ` · ${s.startsAt}–${s.endsAt}` : ''}{s.breaks?.length ? ` · ${t(s.breaks.length === 1 ? '1 break' : '{n} breaks', { n: s.breaks.length })}` : ''}
+                  : <div key={s.id} className="ed-prow"><span><b dir="auto">{s.name}</b><span className="small muted">{s.days?.length ? daysText(s.days) : ''}{s.startsAt ? ` · ${s.startsAt}–${s.endsAt}` : ''}{s.breaks?.length ? ` · ${t(s.breaks.length === 1 ? '1 break' : '{n} breaks', { n: s.breaks.length })}` : ''}
                     {s.openSlots > 0 ? ` · ${t('{n} on sale', { n: s.openSlots })}` : ''}</span></span>
-                    <button type="button" className="btn" onClick={() => setProg(s.id)}>{t('Edit')}</button><button type="button" className="btn primary" onClick={() => setListing(`p-${s.id}`)}>{t('List')}</button></div>)}
+                    <button type="button" className="btn" onClick={() => setProg(s.id)}>{t('Edit')}</button><button type="button" className="btn danger" onClick={() => removeProg(s)}>{t('Delete')}</button><button type="button" className="btn primary" onClick={() => setListing(`p-${s.id}`)}>{t('List')}</button></div>)}
                 {m.sellable.filter(s => s.kind === 'programme').map(s => listing === `p-${s.id}` && <ListingPanel key={`l-${s.id}`} products={[p]} placementId={s.id} onClose={() => setListing(null)} onDone={load} />)}
               </div>}
             </article> })}

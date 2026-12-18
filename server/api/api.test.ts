@@ -1270,7 +1270,7 @@ describe('the calendar at scale: filters, pages and summaries in SQL', () => {
     await pool.query(`insert into bids (slot_id, buyer_id, kind, amount, seq, status, created_at) values ($1, $2, 'bid', $3, $4, 'outbid', $5)`, [slotY, buyerA.companyId, AED(3_500), await seq(), now])
     await pool.query(`insert into bids (slot_id, buyer_id, kind, amount, seq, status, created_at) values ($1, $2, 'bid', $3, $4, 'active', $5)`, [slotY, buyerB.companyId, AED(3_700), await seq(), now])
     const mine = (await call(buyerA, 'GET', '/api/athena/noticed')).json().items
-    expect(mine.find((i: any) => i.kind === 'outbid')).toMatchObject({ href: `/calendar?slot=${slotY}`, data: { outlet: 'Gulf Radio', placement: 'Morning Markets' } })
+    expect(mine.find((i: any) => i.kind === 'outbid')).toMatchObject({ href: `/calendar?slot=${slotY}`, data: { outlet: 'Gulf Radio', placement: 'Gulf Radio - Morning Markets' } })
     expect((await call(buyerB, 'GET', '/api/athena/noticed')).json().items.some((i: any) => i.kind === 'outbid')).toBe(false)
     // the team: new registrations in the last day
     await call(null, 'POST', '/api/registrations', { side: 'buyer', name: 'Lina', company: 'Acme', email: 'lina@example.com', phone: '0501234567' })
@@ -1393,7 +1393,7 @@ describe('the calendar at scale: filters, pages and summaries in SQL', () => {
     const sum = (await call(buyerA, 'GET', '/api/athena/summary?channel=radio')).json()
     expect(sum).toMatchObject({ products: 2, dates: 2, n: 0, low: null })
     const ins = (await call(buyerA, 'GET', `/api/athena/product/${px}`)).json()
-    expect(ins).toMatchObject({ title: 'Skyline FM · Morning Markets', channel: 'radio', onSale: 1, next: { price: AED(3_500) }, sold: null })
+    expect(ins).toMatchObject({ title: 'Skyline FM - Morning Markets', channel: 'radio', onSale: 1, next: { price: AED(3_500) }, sold: null })
     const found = (await call(buyerA, 'GET', `/api/athena/find?q=${encodeURIComponent('skylin')}`)).json()
     expect(found.outlets[0]).toMatchObject({ name: 'Skyline FM', channel: 'radio' })
     expect(found.companies).toEqual([]) // companies only for Nashr's team
@@ -2121,7 +2121,7 @@ test("podcast ad slots and copying a product's details (owner's fixes, 4 Dec)", 
     expect((await call(sellerX, 'POST', '/api/seller/listings', { placementId: id, from: '2026-11-09', length: 'weeks', weeks: 1, saleType: 'fixed', startingPrice: price })).statusCode).toBe(200)
   const cards = (await call(buyerA, 'GET', '/api/directory/products?ch=podcast&dateFrom=2026-11-09&dateTo=2026-11-15')).json().items.filter((x: any) => x.outletId === m)
   expect(cards).toHaveLength(1)
-  expect(cards[0]).toMatchObject({ adSlots: 2, price: AED(2_500), title: 'Majlis Media · The Majlis Podcast', product: null })
+  expect(cards[0]).toMatchObject({ adSlots: 2, price: AED(2_500), title: 'Majlis Media · The Majlis Podcast', product: 'The Majlis Podcast' })
   const lines = (await call(buyerA, 'GET', `/api/directory/products/${cards[0].placementId}/dates?adSlots=1`)).json()
   expect(lines).toHaveLength(4) // Tue 10 and Fri 13, two slots each
   expect(lines.map((l: any) => l.slotName).sort()).toEqual(['Mid-roll', 'Mid-roll', 'Pre-roll', 'Pre-roll'])
@@ -2194,12 +2194,12 @@ test("products by the owner's rules: product, media types with their own fields,
   expect(brandLogo).toMatch(new RegExp(`^/api/brands/${p}/logo\\?v=`))
   expect((await call(null, 'GET', brandLogo)).statusCode).toBe(200)                                   // public, like the outlet page it sits on
   expect((await call(sellerX, 'GET', '/api/seller/products')).json().find((x: any) => x.id === p).logoUrl).toBe(brandLogo)
-  const mine = (await call(sellerX, 'GET', '/api/seller/slots?from=2026-11-16T00:00:00%2B04:00&to=2026-11-23T00:00:00%2B04:00')).json().find((x: any) => x.placement === 'Live read')
-  expect(mine).toMatchObject({ brand: 'Skyline Media', title: 'Skyline Media · Live read', logoUrl: brandLogo })
+  const mine = (await call(sellerX, 'GET', '/api/seller/slots?from=2026-11-16T00:00:00%2B04:00&to=2026-11-23T00:00:00%2B04:00')).json().find((x: any) => x.placement === 'Skyline FM 92.4 - Live read')
+  expect(mine).toMatchObject({ brand: 'Skyline Media', title: 'Skyline Media · Skyline FM 92.4 - Live read', logoUrl: brandLogo })
   const panel = (await call(sellerX, 'GET', `/api/seller/slots/${mine.id}`)).json()
-  expect(panel).toMatchObject({ brand: 'Skyline Media', title: 'Skyline Media · Live read', audience: 'Commuters 25-45', reach: 180000, reachUnit: 'listeners' })
+  expect(panel).toMatchObject({ brand: 'Skyline Media', title: 'Skyline Media · Skyline FM 92.4 - Live read', audience: 'Commuters 25-45', reach: 180000, reachUnit: 'listeners' })
   const seen = (await call(buyerA, 'GET', `/api/slots/${mine.id}`)).json()
-  expect(seen).toMatchObject({ brand: 'Skyline Media', title: 'Skyline Media · Live read', logoUrl: brandLogo, reach: 180000, reachUnit: 'listeners' })
+  expect(seen).toMatchObject({ brand: 'Skyline Media', title: 'Skyline Media · Skyline FM 92.4 - Live read', logoUrl: brandLogo, reach: 180000, reachUnit: 'listeners' })
   // audience tags and advertisers not run are set on the product form (they were only on the old outlet form); a save that does not send them leaves them
   expect((await call(sellerX, 'PUT', `/api/seller/media/${m}`, { ...radio, audiences: ['not_an_audience'] })).statusCode).toBe(400)
   expect((await call(sellerX, 'PUT', `/api/seller/media/${m}`, { ...radio, audiences: ['commuters', 'executives'], blockedAdvertisers: ['Rival Bank'] })).statusCode).toBe(200)
@@ -2259,4 +2259,43 @@ test("buyer-side fixes: a client has a logo and billing email and no budget; the
   expect((await call(null, 'GET', prof.logoUrl)).statusCode).toBe(200)
   expect((await call(buyerA, 'DELETE', '/api/company/logo')).statusCode).toBe(200)
   expect((await call(buyerA, 'GET', '/api/company/profile')).json().logoUrl).toBeNull()
+})
+
+test("final touches (17 Dec): one listing per date, deleting a product, and the buyer calendar", async () => {
+  const p = (await call(sellerX, 'POST', '/api/seller/products', { name: 'Majlis Media', description: 'Podcasts from Dubai.' })).json().id
+  const pod = { channel: 'podcast', name: 'The Majlis Podcast', description: 'Founders talk business.', language: 'english', audience: 'Founders and investors', markets: ['UAE'],
+    reach: 40000, reachUnit: 'listeners', sectors: ['Banking'], blocked: [], defaultPrice: AED(1_500), creativeDays: 2, closeDays: 5, specType: 'MP3', details: { days: [1, 4], format: 'host_read' } }
+  const m = (await call(sellerX, 'POST', `/api/seller/products/${p}/media`, pod)).json().id
+  const media = async () => (await call(sellerX, 'GET', '/api/seller/products')).json().find((x: any) => x.id === p).media.find((x: any) => x.id === m)
+  const main = (await media()).sellable[0]
+  // the product name is "Name buyers see - Format"
+  expect(main.name).toBeTruthy()
+
+  // one listing per product per date: the same date again is refused, and nothing is added twice
+  const list = () => call(sellerX, 'POST', '/api/seller/listings', { placementId: main.id, from: '2026-11-16', length: 'once', saleType: 'auction', startingPrice: AED(1_500) })
+  expect((await list()).statusCode).toBe(200)
+  expect((await list()).json().error).toBe('Already listed for Mon, 16 Nov 2026.')
+  const slots = (await pool.query(`select id, label from slots where placement_id = $1`, [main.id])).rows
+  expect(slots.length).toBe(1)
+  expect(slots[0].label).toBe(`The Majlis Podcast - ${main.name}`)
+
+  // the buyer calendar: a campaign line shows on its listed date, a bid shows on its date
+  const c = (await call(buyerA, 'POST', '/api/campaigns', { name: 'Podcasts', startDate: '2026-11-10', endDate: '2026-12-31', brief: { ...briefFor(buyerA.companyId), advertiser: 'Northwind' } })).json().id
+  expect((await call(buyerA, 'POST', `/api/campaigns/${c}/lines`, { placementId: main.id })).statusCode).toBe(200)
+  const range = 'from=2026-11-10T00:00:00%2B04:00&to=2026-11-30T00:00:00%2B04:00'
+  let items = (await call(buyerA, 'GET', `/api/buyer/tracker?${range}`)).json().items.filter((x: any) => x.placementId === main.id || x.product?.includes('Majlis'))
+  expect(items.map((x: any) => x.status)).toEqual(['added'])
+  expect(new Date(new Date(items[0].at).getTime() + 4 * 3_600_000).toISOString().slice(0, 10)).toBe('2026-11-16') // Dubai date
+  expect((await call(buyerA, 'POST', `/api/slots/${slots[0].id}/bids`, { amount: AED(1_500), brief: briefFor(buyerA.companyId) })).statusCode).toBe(200)
+  items = (await call(buyerA, 'GET', `/api/buyer/tracker?${range}`)).json().items.filter((x: any) => x.placementId === main.id || x.product?.includes('Majlis'))
+  expect(items.length).toBe(1)
+  expect(items[0].status).not.toBe('added')
+
+  // delete: refused while a bid or booking is in progress, then a soft delete once it is over
+  const del = () => call(sellerX, 'POST', `/api/seller/media/${m}/delete`)
+  expect((await del()).json().error).toBe('This product has bids or bookings in progress. Finish or decline them first, then delete it.')
+  await pool.query(`update bids set status = 'withdrawn' where slot_id = $1`, [slots[0].id])
+  expect((await del()).statusCode).toBe(200)
+  expect((await pool.query(`select archived from outlets where id = $1`, [m])).rows[0].archived).toBe(true) // kept, marked deleted
+  expect(await media()).toBeUndefined()
 })
