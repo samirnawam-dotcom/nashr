@@ -4,6 +4,7 @@ import { api } from '../api'
 import { dayLabel, time } from '../format'
 import { dubai, todayInDubai } from '../calendar/layout'
 import { t } from '../i18n'
+import { Linkify } from '../Linkify'
 import './messages.css'
 
 export type Msg = { id: string; mine: boolean; company: string; body: string; at: string; flagged?: boolean }
@@ -22,7 +23,7 @@ export function Bubbles({ messages, staff }: { messages: Msg[]; staff?: boolean 
       {newDay && <div className="msg-day"><span>{day(m.at)}</span></div>}
       <div className={`msg ${m.mine ? 'mine' : 'theirs'} ${sameSide ? 'cont' : ''} ${m.flagged ? 'flagged' : ''}`}>
         {!sameSide && <span className="msg-who">{m.mine ? t('You') : m.company}</span>}
-        <p className="msg-body" dir="auto">{m.body}</p>
+        <p className="msg-body" dir="auto"><Linkify text={m.body} /></p>
         <span className="msg-meta"><time dateTime={m.at}>{time(m.at)}</time>{staff && m.flagged && <b> · {t('Flagged: may be moving off Nashr')}</b>}</span>
       </div></li> })}</ol>
 }

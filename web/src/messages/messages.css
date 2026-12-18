@@ -19,6 +19,9 @@
 .msg-body { margin: 0; padding: 9px 13px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; font-size: 14.5px; }
 .msg.theirs .msg-body { background: var(--surface); border: 1px solid var(--line); border-start-start-radius: 4px; }
 .msg.mine .msg-body { background: var(--teal); color: var(--on-action); border-start-end-radius: 4px; }
+/* links people send (owner's request, 18 Dec): underlined so they read as links; beats the app-wide "no underline in text" rule */
+html main .msg .msg-body a.msg-link { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; overflow-wrap: anywhere; }
+html main .msg .msg-body a.msg-link:hover { text-decoration-thickness: 2px; }
 .msg.cont.theirs .msg-body { border-start-start-radius: 14px; }
 .msg.cont.mine .msg-body { border-start-end-radius: 14px; }
 .msg.flagged .msg-body { box-shadow: 0 0 0 2px var(--signal); }
