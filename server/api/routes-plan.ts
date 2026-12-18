@@ -37,7 +37,7 @@ const OUTLET_SQL = `
   from outlets o left join companies c on c.id = o.company_id
   left join lateral (select count(*)::int n, percentile_disc(0.25) within group (order by d.amount) low, percentile_disc(0.75) within group (order by d.amount) high
     from deals d join slots s on s.id = d.slot_id join placements p on p.id = s.placement_id where p.outlet_id = o.id and d.status in ${DONE}) t on true
-  where true`
+  where not o.archived and c.suspended_at is null`
 
 function price(r: any) {
   if (r.bookable && r.sales >= 3) return { level: 'typical', label: 'Typical on Nashr', from: r.typical_low, to: r.typical_high, currency: 'AED' }
@@ -317,7 +317,7 @@ export function planRoutes(route: RouteFn) {
     if (hidden()) return reply.code(404).send({ error: 'Not found.' }) // nothing to index before release or while testing
     const origin = (process.env.SITE_URL ?? `${req.protocol}://${req.headers.host}`).replace(/\/$/, '')
     const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-    const outlets = (await db.query(`select o.id, o.name from outlets o order by o.name`)).rows
+    const outlets = (await db.query(`select o.id, o.name from outlets o left join companies c on c.id = o.company_id where not o.archived and c.suspended_at is null order by o.name`)).rows
     const urls = [['/', 'daily', '1.0'], ['/calendar', 'hourly', '0.9'], ['/directory', 'daily', '0.9'], ['/request-access', 'monthly', '0.6'],
       ...outlets.map(o => [`/directory/${slugOf(o.name, o.id)}`, 'weekly', '0.7']),
       ['/audiences', 'weekly', '0.8'], ...AUDIENCE_KEYS.map(k => [`/audiences/${k}`, 'daily', '0.7']), ...PUBLIC_INDUSTRIES.map(k => [`/advertise/${k}`, 'daily', '0.7']),

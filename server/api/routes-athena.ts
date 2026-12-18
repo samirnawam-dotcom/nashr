@@ -1,6 +1,6 @@
 import { outletAndProduct } from '../shared/products.js'
 import type pg from 'pg'
-import { NotFound, type RouteFn } from './app.js'
+import { NotFound, rateLimit, type RouteFn } from './app.js'
 import { minNextBid } from '../core/money.js'
 import { setting } from '../core/settings.js'
 import { arNorm, slips } from '../shared/spell.js'
@@ -143,7 +143,8 @@ export function athenaRoutes(route: RouteFn) {
   })
 
   // "Did you mean…?" for a name typed with a slip ("skylin fm", "gulf nwes", "سكاي لاين"): the closest outlet or product name on Nashr.
-  route('GET', '/api/athena/did-you-mean', ['buyer', 'seller', 'admin', 'guest'], async ({ db }, req) => {
+  route('GET', '/api/athena/did-you-mean', ['buyer', 'seller', 'admin', 'guest'], async ({ db, at }, req, reply) => {
+    if (!(await rateLimit(`did-you-mean:${req.ip}`, 120, at.getTime()))) return reply.code(429).send({ error: 'Too many searches. Try again in a minute.' })
     const raw = String((req.query as any).q ?? '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 80), q = arNorm(raw)
     if (q.length < 3) return { suggest: null }
     const names = (await db.query(`select distinct name from (select brand_name(o) as name from outlets o union select o.name_ar from outlets o where o.name_ar is not null

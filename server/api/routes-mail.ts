@@ -22,10 +22,14 @@ export function mailRoutes(route: RouteFn) {
   })
 
   // The email itself, to read in the app (shown in a sandboxed frame).
-  route('GET', '/api/admin/emails/:id', STAFF, async ({ db }, req, reply) => {
-    const m = (await db.query(`select html_body from outbox where id = $1`, [req.params.id])).rows[0]
+  // Once an email has gone, its sign-in links (password reset, invite) are hidden: only the person they went to can use them.
+  // Held emails (email not connected yet) still show the link, because Nashr's team passes it on by hand. Every read is logged.
+  route('GET', '/api/admin/emails/:id', STAFF, async ({ db, at, me }, req, reply) => {
+    const m = (await db.query(`select html_body, status from outbox where id = $1`, [req.params.id])).rows[0]
     if (!m) throw new NotFound()
-    return reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(m.html_body) // framing rules: app.ts onSend
+    await audit(db, `admin:${me.userId}`, 'email.read', 'email', req.params.id, null, at)
+    const html = m.status === 'held' ? m.html_body : String(m.html_body).replace(/(\/(?:reset|invite)#)[A-Za-z0-9_\-.~%]+/g, '$1hidden')
+    return reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(html) // framing rules: app.ts onSend
   })
 
   route('POST', '/api/admin/emails/:id/resend', STAFF, async ({ db, at, me }, req) => {

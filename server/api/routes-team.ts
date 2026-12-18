@@ -78,6 +78,10 @@ export function teamRoutes(route: RouteFn) {
   route('POST', '/api/team/:id/restore', TEAM, async ({ db, at, me }, req) => {
     const u = await member(db, me.actAs.companyId, req.params.id)
     if (u.status !== 'suspended') throw new MarketError('This person is not removed.')
+    // a team manager can only undo their own team's removal, never a suspension by Nashr (of the person or the whole company)
+    const last = (await db.query(`select action from audit_log where entity_id = $1 and action in ('team.removed', 'user.suspended') order by id desc limit 1`, [u.id])).rows[0]
+    const coSuspended = (await db.query(`select 1 from companies where id = $1 and suspended_at is not null`, [me.actAs.companyId])).rowCount
+    if (last?.action !== 'team.removed' || coSuspended) throw new MarketError('Nashr suspended this person. Contact Nashr to restore them.')
     if (!u.password_hash) throw new MarketError('This person never joined. Send them a new invite instead.')
     await db.query(`update users set status = 'active' where id = $1`, [u.id])
     await audit(db, `user:${me.userId}`, 'team.restored', 'user', u.id, null, at)

@@ -20,7 +20,7 @@ import { byAudience, byDay, byOutlet, grid, listSlots, parseQuery, programmes, r
 import { logoUrl } from './routes-covers.js'
 
 const BUYER: ['buyer'] = ['buyer']
-const money = { type: 'integer', minimum: 1 }
+const money = { type: 'integer', minimum: 1, maximum: 100_000_000_00 } // up to AED 100 million, in fils, the same cap as seller prices
 const campaignId = { type: 'string', format: 'uuid' }, clientId = { type: 'string', format: 'uuid' }
 const brief = { type: 'object', additionalProperties: false, properties: {
   advertiser: { type: 'string', maxLength: 200 }, industry: { type: 'string', maxLength: 100 }, message: { type: 'string', maxLength: 2000 },
@@ -257,8 +257,11 @@ export function buyerRoutes(route: RouteFn) {
 
   route('POST', '/api/deals/:id/issues/respond', BUYER, async ({ db, at, me }, req) => {
     await ownDeal(db, req.params.id, me.actAs.companyId)
-    await respondToOffer(db, { dealId: req.params.id, buyerId: me.actAs.companyId, accept: req.body.accept }, at)
+    // accepting settles money (a partial refund releases the rest), so it needs the right to pay; declining only asks Nashr to decide
+    if (req.body.accept && !(await db.query(`select 1 from users where id = $1 and can_pay`, [me.userId])).rowCount)
+      throw new MarketError('Your company has not given you the right to pay or cancel. Ask a team manager.')
+    await respondToOffer(db, { dealId: req.params.id, buyerId: me.actAs.companyId, accept: req.body.accept, offer: req.body.offer }, at)
     return { ok: true }
-  }, { type: 'object', required: ['accept'], properties: { accept: { type: 'boolean' } } })
+  }, { type: 'object', required: ['accept'], properties: { accept: { type: 'boolean' }, offer: { type: 'object' } } })
 
 }

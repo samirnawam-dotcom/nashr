@@ -14,7 +14,7 @@ export function pushRoutes(route: RouteFn) {
   route('POST', '/api/push/subscribe', ANY, async ({ db, at, me }, req) => {
     if (me.signedInAs || me.viewAs) throw new MarketError('Alerts are turned on by the person on their own device.')
     const b = req.body
-    if (!/^https:\/\//.test(b.endpoint)) throw new MarketError('This browser cannot receive alerts.')
+    if (!pushServiceUrl(b.endpoint)) throw new MarketError('This browser cannot receive alerts.')
     await db.query(`insert into push_subscriptions (user_id, endpoint, p256dh, auth, device, created_at) values ($1, $2, $3, $4, $5, $6)
       on conflict (endpoint) do update set user_id = $1, p256dh = $3, auth = $4, device = $5`, [me.userId, b.endpoint, b.keys.p256dh, b.keys.auth, b.device ?? null, at])
     await audit(db, `user:${me.userId}`, 'push.on', 'user', me.userId, { device: b.device ?? null }, at)
@@ -38,4 +38,10 @@ export function pushRoutes(route: RouteFn) {
     const results = await Promise.all(subs.map(s => pushTo(s, { title: ar ? 'نشر' : 'Nashr', body: ar ? 'التنبيهات تعمل على هذا الجهاز.' : 'Alerts work on this device.', url: site + '/account', tag: 'test' }, { urgent: true }).catch(() => 0)))
     return { sent: results.filter(r => r >= 200 && r < 300).length, devices: subs.length }
   })
+}
+
+// Alerts go only to the browsers' own push services, so the server never posts to an address someone made up.
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)notify\.windows\.com$/]
+export function pushServiceUrl(endpoint: string) {
+  try { const u = new URL(endpoint); return u.protocol === 'https:' && !u.port && PUSH_HOSTS.some(h => h.test(u.hostname)) } catch { return false }
 }

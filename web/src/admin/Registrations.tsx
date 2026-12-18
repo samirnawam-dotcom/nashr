@@ -10,7 +10,8 @@ export function RegistrationsPage() {
   const [event, setEvent] = useState('')
   const { data, error } = useLoad<R>(`/admin/registrations${event ? `?event=${encodeURIComponent(event)}` : ''}`, [event])
   function csv() {
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    // a value that starts like a formula is kept as text, so a spreadsheet never runs what someone typed into the public form
+    const esc = (v: unknown) => { const t = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"` }
     const rows = [['Registered (Dubai)', 'Event', 'I am', 'Name', 'Company', 'Email', 'Phone'],
       ...data!.items.map(r => [new Date(r.at).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' }), r.event, SIDE[r.side] ?? r.side, r.name, r.company, r.email, r.phone])]
     const a = document.createElement('a')

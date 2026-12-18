@@ -72,9 +72,17 @@ export function authRoutes(route: RouteFn) {
   route('POST', '/api/auth/reset-with-code', 'public', async ({ db, at }, req, reply) => {
     if (!(await rateLimit(`reset-code:${req.ip}`, 5, at.getTime())) || !(await rateLimit(`reset-code:${String(req.body.email).toLowerCase()}`, 5, at.getTime())))
       return reply.code(429).send({ error: 'Too many attempts. Try again in a minute.' })
-    const started = Date.now()
-    try { await resetWithCode(db, req.body, at) }
-    finally { await new Promise(r => setTimeout(r, Math.max(0, 300 - (Date.now() - started)))) } // the same time either way
+    const started = Date.now(), email = String(req.body.email ?? '').slice(0, 200)
+    const from = { ip: req.ip, ua: String(req.headers['user-agent'] ?? '') }
+    try {
+      // wrong codes count towards the same lock as wrong passwords, so the six-digit code cannot be guessed over time
+      if (await signInLocked(pool, email, at)) {
+        await recordSignIn(pool, { email, ...from, success: false, reason: 'locked' }, at)
+        throw new MarketError('The email or the code is not right.')
+      }
+      try { await resetWithCode(db, req.body, at) }
+      catch (e) { if (e instanceof MarketError && !/12 characters/.test(e.message)) await recordSignIn(pool, { email, ...from, success: false, reason: 'code' }, at); throw e }
+    } finally { await new Promise(r => setTimeout(r, Math.max(0, 300 - (Date.now() - started)))) } // the same time either way
     return { ok: true }
   }, { type: 'object', required: ['email', 'code', 'password'], additionalProperties: false,
     properties: { email: str, code: { type: 'string', maxLength: 10 }, password: { type: 'string', maxLength: 200 } } })

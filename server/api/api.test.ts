@@ -1857,6 +1857,13 @@ describe('two-step sign-in for buyers and publishers', () => {
     expect((await call(buyerA, 'GET', '/api/me')).statusCode).toBe(401)              // signed out everywhere
     expect((await call(null, 'POST', '/api/auth/reset-with-code', { email: 'sara@northwind.ae', code: fresh, password: 'another long password!!' })).statusCode).toBe(400) // a code works once
     expect((await pool.query(`select count(*)::int n from notifications where kind = 'access.password_reset_self' and company_id = $1`, [buyerA.companyId])).rows[0].n).toBe(1)
+    // wrong codes count towards the sign-in lock, so the code cannot be guessed over time (security review)
+    const failed = `select count(*)::int n from login_events where lower(email) = 'sara@northwind.ae' and not success and reason = $1`
+    expect((await pool.query(failed, ['code'])).rows[0].n).toBe(2)
+    await pool.query(`insert into login_events (at, email, success, reason) select l.at, l.email, false, 'code' from login_events l cross join generate_series(1, 9) g
+      where lower(l.email) = 'sara@northwind.ae' and l.reason = 'code' and not l.success limit 9`)
+    expect((await call(null, 'POST', '/api/auth/reset-with-code', { email: 'sara@northwind.ae', code: '123456', password: 'another long password!!' })).json().error).toBe(wrongCode)
+    expect((await pool.query(failed, ['locked'])).rows[0].n).toBe(1)
   })
 
   test('with the founder\'s setting on, paying and connecting payouts need it; Nashr can turn it off for a lost phone', async () => {
@@ -1968,6 +1975,36 @@ describe('self-serve teams', () => {
     expect((await call(buyerA, 'POST', `/api/team/${added.id}/remove`)).statusCode).toBe(200)
     expect((await call(omar, 'GET', '/api/me')).statusCode).toBe(401)                                        // signed out at once
     expect((await call(buyerB, 'PUT', `/api/team/${added.id}`, { canPay: true })).statusCode).toBe(404)       // another company's person
+    expect((await call(buyerA, 'POST', `/api/team/${added.id}/restore`)).statusCode).toBe(200)               // the team's own removal can be undone
+  })
+
+  test('a team manager cannot undo a suspension by Nashr; links stop working in a suspended account; staff signed in cannot invite', async () => {
+    const added = (await call(buyerA, 'POST', '/api/team', { name: 'Omar', email: 'omar@northwind.ae' })).json()
+    await call(null, 'POST', '/api/auth/invite', { token: added.inviteLink.split('#')[1], password: PASS, acceptTerms: true })
+    expect((await call(admin, 'POST', `/api/admin/users/${added.id}/status`, { status: 'suspended', reason: 'Fraud check' })).statusCode).toBe(200)
+    expect((await call(buyerA, 'POST', `/api/team/${added.id}/restore`)).json().error).toMatch('Nashr suspended')
+    expect((await pool.query(`select status from users where id = $1`, [added.id])).rows[0].status).toBe('suspended')
+
+    const pending = (await call(buyerA, 'POST', '/api/team', { name: 'Zed', email: 'zed@northwind.ae' })).json()
+    expect((await call(admin, 'POST', `/api/admin/companies/${buyerA.companyId}/suspend`, { reason: 'Unpaid invoices' })).statusCode).toBe(200)
+    expect((await call(null, 'POST', '/api/auth/invite', { token: pending.inviteLink.split('#')[1], password: PASS, acceptTerms: true })).json().error).toMatch('expired')
+    expect((await pool.query(`select password_hash from users where id = $1`, [pending.id])).rows[0].password_hash).toBe(null)
+    expect((await call(admin, 'POST', `/api/admin/companies/${buyerA.companyId}/reactivate`, { reason: 'Paid' })).statusCode).toBe(200)
+
+    const seller = (await pool.query(`select id from users where company_id = $1 and can_manage limit 1`, [sellerX.companyId])).rows[0].id
+    expect((await call(admin, 'POST', `/api/admin/users/${seller}/sign-in-as`, { reason: 'Helping them set up their team' })).statusCode).toBe(200)
+    expect((await call(admin, 'POST', '/api/team', { name: 'Mo', email: 'mo@skyline.ae' })).json().error).toMatch('themselves')
+  })
+
+  test('alerts go only to browser push services; a deleted product page is gone from the directory', async () => {
+    const keys = { p256dh: 'BPk', auth: 'aa' }
+    expect((await call(buyerA, 'POST', '/api/push/subscribe', { endpoint: 'https://169.254.169.254/latest', keys })).json().error).toMatch('cannot receive')
+    expect((await call(buyerA, 'POST', '/api/push/subscribe', { endpoint: 'https://fcm.googleapis.com.evil.example/x', keys })).json().error).toMatch('cannot receive')
+    expect((await call(buyerA, 'POST', '/api/push/subscribe', { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys })).statusCode).toBe(200)
+    const outlet = (await pool.query(`select id from outlets where company_id = $1 and not archived limit 1`, [sellerX.companyId])).rows[0].id
+    expect((await call(buyerA, 'GET', `/api/outlets/${outlet}`)).statusCode).toBe(200)
+    await pool.query(`update outlets set archived = true where id = $1`, [outlet])
+    expect((await call(buyerA, 'GET', `/api/outlets/${outlet}`)).statusCode).toBe(404)
   })
 
   test('a publisher\'s colleague without the right to decide cannot accept a booking', async () => {

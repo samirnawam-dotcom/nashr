@@ -146,7 +146,7 @@ export function sellerRoutes(route: RouteFn) {
     await offerFix(db, { dealId: req.params.id, sellerId: me.actAs.companyId, offer: o.type === 'make_good' ? { ...o, runAt: new Date(o.runAt) } : o }, at)
     return { ok: true }
   }, { type: 'object', required: ['type'], properties: { type: { enum: ['corrected_proof', 'make_good', 'partial_refund'] }, items: { type: 'object' },
-       runAt: { type: 'string', format: 'date-time' }, amount: { type: 'integer', minimum: 1 } } })
+       runAt: { type: 'string', format: 'date-time' }, amount: { type: 'integer', minimum: 1, maximum: 100_000_000_00 } } })
 
   route('POST', '/api/seller/deals/:id/cancel', SELLER, async ({ db, at, me }, req) => {
     await ownDeal(db, req.params.id, me.actAs.companyId)

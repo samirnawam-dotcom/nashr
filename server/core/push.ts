@@ -51,13 +51,13 @@ export function encrypt(payload: Buffer, sub: { p256dh: string; auth: string }, 
 }
 
 export type Sub = { id: string; endpoint: string; p256dh: string; auth: string }
-type Post = (url: string, init: { method: string; headers: Record<string, string>; body: Buffer }) => Promise<{ status: number }>
+type Post = (url: string, init: { method: string; headers: Record<string, string>; body: Buffer; redirect?: 'manual' }) => Promise<{ status: number }>
 
 /** Send one message to one device. A device that has gone (404/410) is forgotten. */
 export async function pushTo(sub: Sub, message: { title: string; body: string; url: string; tag?: string }, opts: { urgent?: boolean; post?: Post } = {}) {
   const keys = await vapidKeys()
   const subject = (process.env.SITE_URL ?? 'https://nashr.ae').replace(/\/$/, '')
-  const res = await (opts.post ?? (fetch as unknown as Post))(sub.endpoint, { method: 'POST', body: encrypt(Buffer.from(JSON.stringify(message)), sub),
+  const res = await (opts.post ?? (fetch as unknown as Post))(sub.endpoint, { method: 'POST', redirect: 'manual', body: encrypt(Buffer.from(JSON.stringify(message)), sub),
     headers: { authorization: vapidAuth(sub.endpoint, keys, subject), 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: '86400', urgency: opts.urgent ? 'high' : 'normal' } })
   if (res.status === 404 || res.status === 410) await pool.query(`delete from push_subscriptions where id = $1`, [sub.id])
   else if (res.status < 300) await pool.query(`update push_subscriptions set last_used_at = now() where id = $1`, [sub.id])

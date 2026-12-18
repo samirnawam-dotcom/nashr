@@ -72,7 +72,7 @@ export async function rateLimit(key: string, max: number, now: number) {
 export function buildApp(deps: { provider: PaymentProvider; clock?: () => Date; storage?: Storage; log?: boolean; stripe?: StripeConfig }) {
   const clock = deps.clock ?? (() => new Date())
   // Bodies are checked strictly: unknown fields are an error, never silently passed to the handler (security review F2).
-  const app = Fastify({ logger: false, trustProxy: process.env.TRUST_PROXY === '1', // behind the load balancer: real client IPs for rate limits and logs
+  const app = Fastify({ logger: false, trustProxy: process.env.TRUST_PROXY === '1' ? (_addr: string, hop: number) => hop < 1 : false, // one proxy hop only: a client-sent X-Forwarded-For cannot choose req.ip; behind the load balancer: real client IPs for rate limits and logs
     ajv: { customOptions: { removeAdditional: 'all', coerceTypes: false } } })
   // Uploads arrive as raw bytes with their own content type; JSON keeps Fastify's own parser.
   // One JSON line per request for the log pipeline: no query strings, bodies or cookies (they can carry personal data or tokens).
@@ -83,9 +83,16 @@ export function buildApp(deps: { provider: PaymentProvider; clock?: () => Date; 
   // Raw bytes only for file uploads, only from a signed-in user, checked before a single byte is read (security review F2).
   app.addContentTypeParser('*', { bodyLimit: MAX_UPLOAD }, async (req: any, payload: any) => {
     if (!isUpload(req.method, req.url)) throw fail(415, 'Send JSON.')
-    if (!(await session(pool, cookie(req), clock()))) throw fail(401, 'Please sign in.')
+    const s = await session(pool, cookie(req), clock())
+    if (!s) throw fail(401, 'Please sign in.')
+    // photos and logos stop at 3 MB while they arrive, files at 100 MB; one person can send 30 uploads a minute
+    if (!(await rateLimit(`upload:${s.userId}`, 30, clock().getTime()))) throw fail(429, 'Too many uploads. Try again in a minute.')
+    const photo = req.url.split('?')[0] !== '/api/files', limit = photo ? 3 * 1024 * 1024 : MAX_UPLOAD
     const chunks: Buffer[] = []; let size = 0
-    for await (const c of payload) { if ((size += c.length) > MAX_UPLOAD) throw fail(413, 'The file is too large.'); chunks.push(c) }
+    for await (const c of payload) {
+      if ((size += c.length) > limit) throw fail(413, photo ? 'The photo is too large. Use one under 3 MB.' : 'The file is too large.')
+      chunks.push(c)
+    }
     return Buffer.concat(chunks)
   })
 
@@ -128,6 +135,7 @@ export function buildApp(deps: { provider: PaymentProvider; clock?: () => Date; 
   // What a company's own team settings allow each person (self-serve teams): paying, deciding on bookings, managing the team
   const NEEDS: Record<string, 'pay' | 'decide' | 'manage'> = {
     'POST /api/deals/:id/pay': 'pay', 'POST /api/deals/:id/cancel': 'pay', 'POST /api/deals/:id/counter': 'pay',
+    'POST /api/deals/:id/approve': 'pay', 'POST /api/seller/deals/:id/creative-missed': 'decide',
     'POST /api/seller/deals/:id/accept': 'decide', 'POST /api/seller/deals/:id/decline': 'decide', 'POST /api/seller/deals/:id/counter': 'decide', 'POST /api/seller/slots/:id/choose': 'decide',
     'POST /api/seller/slots/:id/accept-interest': 'decide', 'POST /api/seller/deals/:id/cancel': 'decide', 'POST /api/seller/deals/:id/issues/offer': 'decide',
     'PUT /api/buyer/company': 'manage', 'PUT /api/seller/company': 'manage', 'POST /api/seller/payouts/connect': 'manage',
@@ -141,7 +149,8 @@ export function buildApp(deps: { provider: PaymentProvider; clock?: () => Date; 
   const TERMS_FREE = new Set(['/api/me/accept-terms', '/api/auth/logout'])
   // Steps only the account holder may take, even when Nashr is signed in as them: their password and email choices, paying by card, bank details.
   const OWN_STEPS = new Set(['PUT /api/me/password', 'PUT /api/me/account', 'POST /api/deals/:id/pay', 'POST /api/seller/payouts/connect',
-    'POST /api/me/two-step/start', 'POST /api/me/two-step/confirm', 'POST /api/me/two-step/off', 'POST /api/me/accept-terms'])
+    'POST /api/me/two-step/start', 'POST /api/me/two-step/confirm', 'POST /api/me/two-step/off', 'POST /api/me/accept-terms',
+    'POST /api/team', 'POST /api/team/:id/invite'])
 
   /** Every route goes through here: authentication, role check, read-only enforcement while viewing as, one transaction. */
   function route(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, roles: Role[] | 'public', handler: Handler, schema?: object) {

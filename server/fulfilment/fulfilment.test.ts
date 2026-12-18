@@ -72,6 +72,14 @@ describe('creative', () => {
     expect(ref).toBe(AED(79_800) - AED(11_970) - 231_520)
   })
 
+  test('a creative sent in time but never reviewed is not "missed": the publisher reviews it first', async () => {
+    await paid()
+    await run(c => uploadCreative(c, { dealId: id, buyerId: buyer, ...WAV }, h(now, 3)))
+    for (const choice of ['release', 'placeholder'] as const)
+      await expect(run(c => creativeMissed(c, id, p.seller, choice, T('2026-11-07T04:00:00Z')))).rejects.toThrow('before the deadline')
+    expect((await deal()).status).toBe('secured')
+  })
+
   test('scenario 9: or runs a placeholder and is paid in full', async () => {
     await paid()
     await run(c => creativeMissed(c, id, p.seller, 'placeholder', T('2026-11-07T04:00:00Z')))
@@ -111,7 +119,10 @@ describe('report an issue', () => {
     const rerun = T('2026-11-16T03:15:00Z')
     await expect(run(c => respondToOffer(c, { dealId: id, buyerId: buyer, accept: true }, h(AFTER, 3)))).rejects.toThrow('not answered yet')
     await run(c => offerFix(c, { dealId: id, sellerId: p.seller, offer: { type: 'make_good', runAt: rerun } }, h(AFTER, 5)))
-    await run(c => respondToOffer(c, { dealId: id, buyerId: buyer, accept: true }, h(AFTER, 6)))
+    // accepting an offer the publisher has since changed does nothing
+    await expect(run(c => respondToOffer(c, { dealId: id, buyerId: buyer, accept: true, offer: { type: 'partial_refund', amount: 1 } }, h(AFTER, 6))))
+      .rejects.toThrow('changed the offer')
+    await run(c => respondToOffer(c, { dealId: id, buyerId: buyer, accept: true, offer: { runAt: rerun.toISOString(), type: 'make_good' } }, h(AFTER, 6)))
     expect(await deal()).toMatchObject({ status: 'secured', make_good_at: rerun })
     expect((await deal()).next_deadline_at.toISOString()).toBe('2026-11-18T03:15:00.000Z') // proof due 2 working days after the rerun
     expect((await pool.query(`select status from issues`)).rows[0].status).toBe('resolved')
@@ -133,7 +144,7 @@ describe('report an issue', () => {
   test('a partial refund offer, accepted: part refunded, the rest released', async () => {
     await report()
     await run(c => offerFix(c, { dealId: id, sellerId: p.seller, offer: { type: 'partial_refund', amount: AED(19_950) } }, h(AFTER, 5)))
-    await run(c => respondToOffer(c, { dealId: id, buyerId: buyer, accept: true }, h(AFTER, 6)))
+    await run(c => respondToOffer(c, { dealId: id, buyerId: buyer, accept: true, offer: { type: 'partial_refund', amount: AED(19_950) } }, h(AFTER, 6)))
     expect((await deal()).status).toBe('released')
     const o = (await pool.query(`select kind, amount from money_ops where kind <> 'charge' order by kind`)).rows
     expect(o).toEqual([{ kind: 'refund', amount: AED(19_950) }, { kind: 'transfer', amount: AED(59_850) - AED(6_840) - 231_520 }])

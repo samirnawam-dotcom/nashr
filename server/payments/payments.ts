@@ -148,6 +148,9 @@ export async function creativeMissed(db: Db, dealId: string, sellerId: string, c
   if (deal.status !== 'secured' || at < deal.creative_due_at) throw new MarketError('This choice is available once the material deadline has passed.')
   const approved = await db.query(`select 1 from creatives where deal_id = $1 and status = 'approved'`, [dealId])
   if (approved.rowCount) throw new MarketError('The creative was approved.')
+  // the buyer sent it in time and the review is the seller's side: no "missed" while it waits, or when it was reviewed after the deadline
+  const onTime = await db.query(`select 1 from creatives where deal_id = $1 and uploaded_at <= $2 and (status = 'pending' or reviewed_at > $2)`, [dealId, deal.creative_due_at])
+  if (onTime.rowCount) throw new MarketError('The buyer sent the creative before the deadline. Review it first.')
   if (choice === 'placeholder') {
     await db.query(`update deals set placeholder = true where id = $1`, [dealId])
     return audit(db, `seller:${sellerId}`, 'creative.missed_placeholder', 'deal', dealId, null, at)
@@ -313,9 +316,16 @@ export async function runMoneyOps(provider: PaymentProvider, at: Date) {
       (select provider_id from money_ops ch where ch.deal_id = o.deal_id and ch.kind = 'charge' and ch.status = 'succeeded' limit 1) as charge_id
     from money_ops o left join companies c on c.id = o.company_id where o.status = 'pending' and o.kind <> 'charge' order by o.created_at`)
   for (const op of rows) {
-    const res = op.kind === 'refund'
-      ? await provider.refund({ chargeId: op.charge_id, amount: op.amount, idempotencyKey: op.idempotency_key })
-      : await provider.transfer({ amount: op.amount, currency: op.currency, destination: op.provider_account, idempotencyKey: op.idempotency_key })
+    // one refund or payout the provider refuses stays pending for the next run and Nashr's team is told; it never holds up the others
+    let res: { id: string }
+    try {
+      res = op.kind === 'refund'
+        ? await provider.refund({ chargeId: op.charge_id, amount: op.amount, idempotencyKey: op.idempotency_key })
+        : await provider.transfer({ amount: op.amount, currency: op.currency, destination: op.provider_account, idempotencyKey: op.idempotency_key })
+    } catch (e: any) {
+      console.error(`Money operation ${op.id} (${op.kind}) failed: ${e?.message ?? e}. It stays pending and is retried.`)
+      continue
+    }
     await tx(async c => {
       const cur = await one(c, `select status from money_ops where id = $1 for update`, [op.id])
       if (cur.status !== 'pending') return

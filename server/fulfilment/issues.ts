@@ -42,14 +42,19 @@ export async function offerFix(db: Db, a: { dealId: string; sellerId: string; of
 }
 
 /** The buyer accepts with one tap, or refuses and it becomes a dispute for the admin. */
-export async function respondToOffer(db: Db, a: { dealId: string; buyerId: string; accept: boolean }, at: Date) {
-  const d = await one(db, `select * from deals where id = $1`, [a.dealId])
+const canon = (v: unknown): string => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}:${canon((v as any)[k])}`).join(',')}}` : JSON.stringify(v ?? null)
+
+export async function respondToOffer(db: Db, a: { dealId: string; buyerId: string; accept: boolean; offer?: unknown }, at: Date) {
+  const d = await one(db, `select * from deals where id = $1 for update`, [a.dealId])
   if (d.buyer_id !== a.buyerId) throw new MarketError('This booking is not yours.')
   const issue = await openIssue(db, d.id)
   if (!issue.offer) throw new MarketError('The publisher has not answered yet.')
   const actor = `buyer:${a.buyerId}`
   if (!a.accept) return escalateIssue(db, d, actor, at)
   const offer = issue.offer
+  // the buyer accepts the offer they saw: if the publisher changed it meanwhile, nothing happens and they look again
+  if (canon(a.offer) !== canon(offer)) throw new MarketError('The publisher changed the offer. Check the new offer and choose again.')
   if (offer.type === 'corrected_proof') {
     await db.query(`insert into proofs (deal_id, items, note, submitted_at) values ($1, $2, 'Corrected proof', $3)`, [d.id, JSON.stringify(offer.items), at])
     await transition(db, d.id, 'resolve', actor, at, 'Corrected proof accepted')

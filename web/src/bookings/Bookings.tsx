@@ -168,7 +168,7 @@ export function BookingPage({ id }: { id: string }) {
         {d.issue.offer && d.issue.status === 'open' && <>
           <p><b>{t('The publisher offers:')} </b>{d.issue.offer.type === 'make_good' ? t('a make-good on {date}', { date: full(d.issue.offer.runAt) })
             : d.issue.offer.type === 'partial_refund' ? t('a partial refund of {amount}', { amount: money(d.issue.offer.amount, d.currency) }) : t('corrected proof (shown above)')}</p>
-          <div className="row-flex"><button className="btn primary" disabled={busy} onClick={() => act(`/deals/${d.id}/issues/respond`, { accept: true }, t('Offer accepted.'))}>{t("Accept offer")}</button>
+          <div className="row-flex"><button className="btn primary" disabled={busy} onClick={() => act(`/deals/${d.id}/issues/respond`, { accept: true, offer: d.issue!.offer }, t('Offer accepted.'))}>{t("Accept offer")}</button>
             <button className="btn" disabled={busy} onClick={() => act(`/deals/${d.id}/issues/respond`, { accept: false }, t('Sent to Nashr to decide.'))}>{t("Decline, ask Nashr to decide")}</button></div>
         </>}
         {!d.issue.offer && d.issue.status === 'open' && <p className="muted">{t("Waiting for the publisher's response.")}</p>}

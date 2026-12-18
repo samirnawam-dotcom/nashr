@@ -202,8 +202,10 @@ export async function inviteStaff(db: Db, a: { email: string; name: string; role
  * the first call returns a secret for their authenticator app, the second (with a code) activates the account.
  */
 export async function acceptInvite(db: Db, a: { token: string; password: string; totpCode?: string; acceptTerms?: boolean }, at: Date) {
-  const inv = (await db.query(`select i.*, u.role, u.totp_secret from invites i join users u on u.id = i.user_id where token_hash = $1 for update of i`, [sha256(a.token)])).rows[0]
-  if (!inv || inv.used_at || inv.expires_at <= at) throw new MarketError('This invite link has expired. Ask Nashr for a new one.')
+  const inv = (await db.query(`select i.*, u.role, u.totp_secret, u.status, c.suspended_at from invites i join users u on u.id = i.user_id
+    left join companies c on c.id = u.company_id where token_hash = $1 for update of i`, [sha256(a.token)])).rows[0]
+  // only someone still invited, in a company that is not suspended, can join with a link
+  if (!inv || inv.used_at || inv.expires_at <= at || inv.status !== 'invited' || inv.suspended_at) throw new MarketError('This invite link has expired. Ask Nashr for a new one.')
   if ((a.password ?? '').length < 12) throw new MarketError('Use a password of at least 12 characters.')
   if (!a.acceptTerms) throw new MarketError('Accept the terms of use to join.')
   if (STAFF.includes(inv.role) && staffTwoStep()) {
@@ -287,8 +289,8 @@ export async function session(db: Db, token: string | undefined, at: Date): Prom
   const s = (await db.query(`select s.token_hash, s.view_as_company_id, s.act_as_until, s.act_as_reason, u.id, u.company_id, u.role, u.status, v.type view_type,
         t.id t_id, t.company_id t_company, t.role t_role, t.status t_status
       from sessions s join users u on u.id = s.user_id left join companies v on v.id = s.view_as_company_id
-      left join users t on t.id = s.act_as_user_id
-      where s.token_hash = $1 and s.expires_at > $2`, [sha256(token), at])).rows[0]
+      left join users t on t.id = s.act_as_user_id left join companies uc on uc.id = u.company_id
+      where s.token_hash = $1 and s.expires_at > $2 and uc.suspended_at is null`, [sha256(token), at])).rows[0]
   if (!s || s.status !== 'active') return null
   // when it was last used, for Nashr's team (written at most every five minutes)
   await db.query(`update sessions set last_seen_at = $2 where token_hash = $1 and (last_seen_at is null or last_seen_at < $2::timestamptz - interval '5 minutes')`, [s.token_hash, at])
@@ -364,7 +366,8 @@ export async function resetPassword(db: Db, a: { token: string; password: string
  */
 export async function resetWithCode(db: Db, a: { email: string; code: string; password: string }, at: Date) {
   if ((a.password ?? '').length < 12) throw new MarketError('Use a password of at least 12 characters.')
-  const u = (await db.query(`select * from users where lower(email) = lower($1) for update`, [a.email ?? ''])).rows[0]
+  // "no key update": still one reset at a time, but the failed-attempt log (another connection) can point at this user meanwhile
+  const u = (await db.query(`select * from users where lower(email) = lower($1) for no key update`, [a.email ?? ''])).rows[0]
   const wrong = () => new MarketError('The email or the code is not right.')
   if (!u || u.status !== 'active' || STAFF.includes(u.role) || !u.totp_enabled) throw wrong()
   const step = totpStep(u.totp_secret, String(a.code ?? '').trim(), at)
