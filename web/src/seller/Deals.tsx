@@ -1,3 +1,4 @@
+import { productLine } from '../OutletProduct'
 import { navigate } from '../nav'
 import { briefLanguage, slotWhen } from '../format'
 import { BriefCard } from './BriefCard'
@@ -39,6 +40,7 @@ export function SellerDealsPage() {
   useEffect(() => { api<SDeal[]>('/seller/deals').then(setDeals, e => setError(e.message)) }, [])
   const set = FILTERS.find(x => x[0] === f)![2]
   const shown = (deals ?? []).filter(d => !set.length || set.includes(d.status))
+  const multi = new Set((deals ?? []).map(d => (d as any).outlet)).size > 1 // the outlet only when the seller sells under several
   return (
     <main>
       <PhotoBand img="/brand/bookings-wide.jpg" title={t("Transactions")} sub={t("Every sale from acceptance to proof and payout.")} />
@@ -47,7 +49,7 @@ export function SellerDealsPage() {
       {deals && !shown.length && <p className="muted empty">{t("No deals here.")}</p>}
       {shown.length > 0 && <div className="table-wrap card"><table className="table"><thead><tr><th>{t("Order")}</th><th>{t("Slot")}</th><th>{t("Buyer")}</th><th>{t("Airs")}</th><th className="r">{t("Bid")}</th><th className="r">{t("You receive")}</th><th>{t("Status")}</th></tr></thead>
         <tbody>{shown.map(d => <tr key={d.id} onClick={() => (navigate(`/deals/${d.id}`))}>
-          <td className="num">{d.ref}</td><td className="cell2"><b>{tmTitle((d as any).title) || tm(d.label)}</b>{(d as any).title && !(d as any).title.endsWith(d.label) && <span>{tm(d.label)}</span>}</td><td>{d.buyer.company}</td><td className="num">{slotWhen(d.startsAt, (d as any).channel)}</td>
+          <td className="num">{d.ref}</td><td className="cell2">{multi && (d as any).product && <span className="op-o" dir="auto">{(d as any).outlet}</span>}<b dir="auto">{tmTitle(productLine((d as any).outlet, (d as any).product) ?? (d as any).title) || tm(d.label)}</b>{(d as any).title && !(d as any).title.endsWith(d.label) && <span>{tm(d.label)}</span>}</td><td>{d.buyer.company}</td><td className="num">{slotWhen(d.startsAt, (d as any).channel)}</td>
           <td className="r num">{money(d.money.bid)}</td><td className="r num">{money(d.money.youReceive)}</td><td><DealStatus s={d.status} /></td></tr>)}</tbody></table></div>}
     </main>
   )
@@ -87,7 +89,8 @@ export function SellerDealPage({ id }: { id: string }) {
   return (
     <main className="narrow">
       <p className="small"><a href="/reports">{t("Transactions")}</a> › {t('Order {ref}', { ref: d.ref })}</p>
-      <h1>{tmTitle((d as any).title) || tm(d.label)}</h1>
+      {(d as any).product && <p className="op-o deal-outlet" dir="auto">{(d as any).outlet}</p>}
+      <h1>{tmTitle(productLine((d as any).outlet, (d as any).product) ?? (d as any).title) || tm(d.label)}</h1>
       <p className="muted">{(d as any).title && !(d as any).title.endsWith(d.label) ? `${tm(d.label)} · ` : ''}{slotWhen(d.startsAt, (d as any).channel)} · {d.buyer.company} · <DealStatus s={d.status} /> · <a className="small" href={`/help?deal=${d.id}#contact`}>{t('Get help with this booking')}</a></p>
       {d.rating && <section className="card pad section rate"><h2>{t("The buyer's rating")}</h2><Stars value={d.rating.score} size={18} />{d.rating.comment && <p className="rate-comment">“{d.rating.comment}”</p>}</section>}
 

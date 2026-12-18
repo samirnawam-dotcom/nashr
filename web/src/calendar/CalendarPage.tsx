@@ -1,3 +1,4 @@
+import { productLine } from '../OutletProduct'
 import { useEffect, useRef, useState } from 'react'
 import { usePop } from '../Pop'
 import { Modal } from '../Modal'
@@ -185,7 +186,7 @@ function RowsView({ s, view, from, to, reload, live, onOpen, onPick, single }: {
                 {!open && <span className="small muted">{o.products.length === 1 ? t('1 product') : t('{n} products', { n: o.products.length })}</span>}
               </button></th></tr>}
             {open && o.products.map(p => <tr key={p.placementId} className="cv-prow">
-              <th scope="row" className="cv-pcol"><span className="cv-pname"><b dir="auto">{single ? p.placement : `${o.outlet} · ${p.placement}`}</b>
+              <th scope="row" className="cv-pcol"><span className="cv-pname"><b dir="auto">{productLine(o.outlet, p.placement) ?? p.placement}</b>
                 <span className="small muted">{p.saleTypes.map(saleLabel).join(sep)}{p.fromPrice != null && <>{p.saleTypes.length ? ' · ' : ''}{t('from {price}', { price: money(p.fromPrice) })}</>}</span></span></th>
               {cols.map(c => { const x = p.cells.find(y => y.col === c), past = view !== 'month' && c < today
                 if (!x) return <td key={c} className={`cv-rcell empty ${past ? 'past' : ''}`}><span className="muted">—</span></td>

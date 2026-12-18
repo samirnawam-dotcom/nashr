@@ -8,7 +8,7 @@ import { OutletMark } from '../LogoPicker'
 import { addDays, dubai, monthGrid, todayInDubai, weekOf } from '../calendar/layout'
 import { DealStatus, SLOT_STATUS, money, when } from './common'
 import { ListingPanel, type Product } from './Listing'
-import { OutletProduct } from '../OutletProduct'
+import { OutletProduct, productLine } from '../OutletProduct'
 import { SALE_TYPES, SaleIcon, saleLabel, useLatest, useNarrow } from '../calendar/CalendarPage'
 import { DateNav, FilterFold, OpsList, statusesOf, useAddress } from '../calendar/ops'
 import { CHANNEL_NAME, ICON, art } from '../media'
@@ -206,6 +206,8 @@ function Lanes({ days, slots, open, onOpen, onAdd, onDay, picked, onPick }: { da
   picked: string[] | null; onPick: (ids: string[]) => void }) {
   // only slots nobody has bid on can change: on sale with no bids, or off sale
   const can = (s: SSlot) => (s.status === 'open' && !s.bids) || s.status === 'blocked', idsOf = (l: SSlot[]) => l.filter(can).map(s => s.id)
+  // the calendar is the seller's own: the outlet's name only when several of their outlets share the week (owner, 18 Dec)
+  const multi = new Set(slots.map(s => s.brand)).size > 1
   const today = todayInDubai(), lanes = new Map<string, SSlot[]>()
   for (const s of slots) { const k = `${s.title}\n${s.outletId ?? s.outlet}`; lanes.set(k, [...(lanes.get(k) ?? []), s]) }
   const on = (l: SSlot[], d: string) => l.filter(s => dubai(s.startsAt).date === d).sort((x, y) => Number(x.kind !== 'single') - Number(y.kind !== 'single') || x.startsAt.localeCompare(y.startsAt))
@@ -228,7 +230,7 @@ function Lanes({ days, slots, open, onOpen, onAdd, onDay, picked, onPick }: { da
         return <div className="ln-row" key={key}>
           <div className={`ln-who cc-ev f-${family(s0.channel)} ${picked ? 'pick' : ''}`} title={s0.title} role={picked ? 'button' : undefined} tabIndex={picked ? 0 : undefined}
             onClick={picked ? () => onPick(idsOf(l)) : undefined} onKeyDown={picked ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(idsOf(l)) } } : undefined}><OutletMark name={s0.brand} url={s0.logoUrl} size={34} />
-            <span className="ln-name"><b>{tmTitle(s0.title)}</b><span className="small muted">{CHANNEL_NAME[s0.channel] ?? s0.channel}</span>
+            <span className="ln-name">{multi && productLine(s0.brand, s0.placement) && <span className="op-o" dir="auto">{s0.brand}</span>}<b dir="auto">{tmTitle(productLine(s0.brand, s0.placement) ?? s0.title)}</b><span className="small muted">{CHANNEL_NAME[s0.channel] ?? s0.channel}</span>
               <span className="ln-stat small num">{t('{sold} of {n} booked', { sold, n: l.length })}</span></span></div>
           {days.map(d => <div key={d} className={`ln-cell ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}`}>{on(l, d).map(pill)}</div>)}
         </div> })}
@@ -259,13 +261,16 @@ function DayList({ slots, open, onOpen }: { slots: SSlot[]; open: string | null;
  * its bid status in the day and hour it airs. Whole-day items and package offers sit in a row at the top.
  */
 function WeekGrid({ days, slots, open, onOpen, onAdd }: { days: string[]; slots: SSlot[]; open: string | null; onOpen: (id: string) => void; onAdd: (d: string) => void }) {
+  const multi = new Set(slots.map(s => s.brand)).size > 1 // the outlet's name only when several outlets share the week
   const long = isLong
   const timed = slots.filter(s => !long(s) && s.kind === 'single' && hasTime(s.channel)), allDay = slots.filter(s => !timed.includes(s))
   const hourOf = (s: SSlot) => Math.floor(dubai(s.startsAt).minutes / 60)
   const hours = [...new Set(timed.map(hourOf))].sort((x, y) => x - y), today = todayInDubai()
   const card = (s: SSlot) => <button key={s.id} type="button" className={`wk-ev cc-ev f-${family(s.channel)} ${open === s.id ? 'on' : ''}`} onClick={() => onOpen(s.id)}
     title={`${s.title} · ${tm(s.label)} · ${bidState(s)[0]}`}>
-    <span className="wk-l1"><OutletMark name={s.brand} url={s.logoUrl} size={16} /><b>{s.title}</b></span>
+    <span className="wk-l1"><OutletMark name={s.brand} url={s.logoUrl} size={16} />{multi || !productLine(s.brand, s.placement)
+      ? <span className="op-o" dir="auto">{s.brand}</span> : <b dir="auto">{tmTitle(productLine(s.brand, s.placement)!)}</b>}</span>
+    {multi && productLine(s.brand, s.placement) && <b className="wk-pn" dir="auto">{tmTitle(productLine(s.brand, s.placement)!)}</b>}
     <span className="wk-l2 muted">{tm(s.label)}{timed.includes(s) ? ` · ${time(s.startsAt)}` : ''}</span>
     <span className="wk-l3"><BidChip s={s} /><span className="wk-p num">{short(price(s))}</span></span></button>
   const row = (label: string, pick: (d: string) => SSlot[], key: string) => <div className="cw-row" key={key}>
@@ -352,7 +357,7 @@ export function SlotPanel({ id, onChange, onClose }: { id: string; onChange?: ()
   return <>
     <header className="sp-head">
       <OutletMark name={s.brand} url={s.logoUrl} size={64} />
-      <div className="sp-head-t"><h2>{tmTitle(s.title)}</h2><p className="muted small">{[s.label !== s.placement ? tm(s.label) : '', CHANNEL_NAME[s.channel] ?? s.channel].filter(Boolean).join(sep)}</p>
+      <div className="sp-head-t"><h2>{tmTitle(productLine(s.brand, s.placement) ?? s.title)}</h2><p className="muted small">{[s.label !== s.placement ? tm(s.label) : '', CHANNEL_NAME[s.channel] ?? s.channel].filter(Boolean).join(sep)}</p>
         <p className="small">{slotWhen(s.startsAt, s.channel)}{hasTime(s.channel) && s.endsAt && mins(s) >= 5 ? `–${time(s.endsAt)}` : ''}</p></div>
       {onClose && <button className="btn icon" onClick={onClose} aria-label={t("Close")}>✕</button>}</header>
     <div className="sp-state"><BidChip s={{ status: s.status, saleType: s.saleType, bids: s.bids.filter(b => ['active', 'outbid', 'selected'].includes(b.status)).length }} />
