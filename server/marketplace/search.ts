@@ -38,7 +38,8 @@ export function where(q: Query, now: Date) {
   const scope = q.scope ?? 'buyer'
   const w = [`s.starts_at >= $1`, `s.starts_at < $2`]
   if (scope === 'buyer') w.push(`s.status <> 'blocked'`, OPEN_MARKET)
-  if (scope === 'seller') w.push(`o.company_id = ${add(q.company)}`)
+  // a deleted or set-aside product's dates nobody bought stay off the seller's calendar (they are kept for history only)
+  if (scope === 'seller') w.push(`o.company_id = ${add(q.company)}`, `not (p.archived and s.status = 'blocked')`)
   if (q.statuses?.length) w.push(`s.status = any(${add(q.statuses)}::text[])`)
   if (q.open) w.push(`s.status = 'open'`, `s.closes_at > ${add(now)}`)
   if (q.channels?.length) w.push(`o.channel = any(${add(q.channels)}::text[])`)

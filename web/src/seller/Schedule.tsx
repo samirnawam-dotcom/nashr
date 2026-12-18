@@ -8,7 +8,7 @@ import { OutletMark } from '../LogoPicker'
 import { addDays, dubai, monthGrid, todayInDubai, weekOf } from '../calendar/layout'
 import { DealStatus, SLOT_STATUS, money, when } from './common'
 import { ListingPanel, type Product } from './Listing'
-import { OutletProduct, productLine } from '../OutletProduct'
+import { productLine } from '../OutletProduct'
 import { SALE_TYPES, SaleIcon, saleLabel, useLatest, useNarrow } from '../calendar/CalendarPage'
 import { DateNav, FilterFold, OpsList, statusesOf, useAddress } from '../calendar/ops'
 import { CHANNEL_NAME, ICON, art } from '../media'
@@ -240,6 +240,7 @@ function Lanes({ days, slots, open, onOpen, onAdd, onDay, picked, onPick }: { da
 
 /** A day as the owner drew it: hours down the side, one tinted card per slot with its type, length, bid status and price. */
 function DayList({ slots, open, onOpen }: { slots: SSlot[]; open: string | null; onOpen: (id: string) => void }) {
+  const multi = new Set(slots.map(s => s.brand)).size > 1   // the outlet's name only when several outlets share the day
   // radio and TV sit under their hour; everything sold by the date alone comes first, with no clock beside it
   const hourOf = (s: SSlot) => hasTime(s.channel) ? Math.floor(dubai(s.startsAt).minutes / 60) : -1
   const hours = [...new Set(slots.map(hourOf))].sort((x, y) => x - y)
@@ -247,8 +248,9 @@ function DayList({ slots, open, onOpen }: { slots: SSlot[]; open: string | null;
     <span className="cc-hl num">{h < 0 ? '' : ltr(`${String(h).padStart(2, '0')}:00`)}</span>
     <div className="cc-hitems">{slots.filter(s => hourOf(s) === h).map(s =>
       <button key={s.id} type="button" className={`cc-ev f-${family(s.channel)} ${open === s.id ? 'on' : ''}`} onClick={() => onOpen(s.id)}>
-        <OutletProduct className="cc-what" outlet={s.brand} product={s.placement} logoUrl={s.logoUrl} size={36}
-          extra={<span className="small muted">{[s.label !== s.placement ? tm(s.label) : '', CHANNEL_NAME[s.channel] ?? s.channel].filter(Boolean).join(sep)}</span>} />
+        <OutletMark name={s.brand} url={s.logoUrl} size={36} />
+        <span className="cc-what">{multi && productLine(s.brand, s.placement) && <span className="op-o" dir="auto">{s.brand}</span>}<b dir="auto">{tmTitle(productLine(s.brand, s.placement) ?? s.title)}</b>
+          <span className="small muted">{[s.label !== s.placement ? tm(s.label) : '', CHANNEL_NAME[s.channel] ?? s.channel].filter(Boolean).join(sep)}</span></span>
         <span className="cc-chips">{hasTime(s.channel) && <span className="cc-pill">{time(s.startsAt)}{s.endsAt && mins(s) >= 5 ? `–${time(s.endsAt)}` : ''}</span>}{hasTime(s.channel) && length(s) && <span className="cc-pill">{length(s)}</span>}
           <span className="cc-pill">{saleLabel(s.saleType)}</span></span>
         <BidChip s={s} />
@@ -271,7 +273,7 @@ function WeekGrid({ days, slots, open, onOpen, onAdd }: { days: string[]; slots:
     <span className="wk-l1"><OutletMark name={s.brand} url={s.logoUrl} size={16} />{multi || !productLine(s.brand, s.placement)
       ? <span className="op-o" dir="auto">{s.brand}</span> : <b dir="auto">{tmTitle(productLine(s.brand, s.placement)!)}</b>}</span>
     {multi && productLine(s.brand, s.placement) && <b className="wk-pn" dir="auto">{tmTitle(productLine(s.brand, s.placement)!)}</b>}
-    <span className="wk-l2 muted">{tm(s.label)}{timed.includes(s) ? ` · ${time(s.startsAt)}` : ''}</span>
+    <span className="wk-l2 muted">{s.label !== s.placement ? tm(s.label) : CHANNEL_NAME[s.channel] ?? s.channel}{timed.includes(s) ? ` · ${time(s.startsAt)}` : ''}</span>
     <span className="wk-l3"><BidChip s={s} /><span className="wk-p num">{short(price(s))}</span></span></button>
   const row = (label: string, pick: (d: string) => SSlot[], key: string) => <div className="cw-row" key={key}>
     <span className="cw-t num">{label}</span>

@@ -161,7 +161,8 @@ async function syncMain(db: Db, outletId: string, actor: string, at: Date) {
   if (o.channel === 'podcast' && adSlots) await db.query(`update placements set days = $2 where outlet_id = $1 and kind = 'programme' and not archived`, [outletId, d.days?.length ? d.days : [1, 2, 3, 4, 5, 6, 7]])
   const byProgramme = o.channel === 'podcast' ? adSlots > 0 : HAS_PROGRAMMES.includes(o.channel) && !!d.programmes
   const main = (await db.query(`select id from placements where outlet_id = $1 and kind = 'main' order by archived, id limit 1`, [outletId])).rows[0]
-  if (byProgramme) { if (main) await db.query(`update placements set archived = true where id = $1`, [main.id]); return }
+  // set aside: its dates nobody bid on come off sale too, so they don't sit on the calendar beside the ad slots that replaced it
+  if (byProgramme) { if (main) { await db.query(`update placements set archived = true where id = $1`, [main.id]); await takeOffSale(db, 'p.id = $1', main.id) } return }
   // an older newspaper, website and so on is sold through the items it already had; it gets no unit of its own until those are gone
   if (d.programmes && !main && o.channel !== 'podcast') return
   const f = TYPE_FIELDS[o.channel] ?? [], opt = (k: string) => f.find(x => x.key === k)?.options

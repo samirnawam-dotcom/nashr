@@ -2138,6 +2138,14 @@ test("podcast ad slots and copying a product's details (owner's fixes, 4 Dec)", 
   expect(m).toBeTruthy()
   const media = async () => (await call(sellerX, 'GET', '/api/seller/products')).json().find((x: any) => x.id === p).media.find((x: any) => x.id === m)
   expect((await media()).sellable).toMatchObject([{ kind: 'main', defaultPrice: AED(1_500) }]) // no ad slots: sold as one item at its own price
+  // listed as one item first; once ad slots take over, its dates nobody bid on come off sale (Omar, 18 Dec: they sat on the calendar as duplicates)
+  const own = (await media()).sellable[0].id
+  expect((await call(sellerX, 'POST', '/api/seller/listings', { placementId: own, from: '2026-11-09', length: 'weeks', weeks: 1, saleType: 'fixed', startingPrice: AED(1_500) })).statusCode).toBe(200)
+  const openOwn = async () => (await pool.query(`select count(*)::int n from slots where placement_id = $1 and status = 'open'`, [own])).rows[0].n
+  expect(await openOwn()).toBe(2)
+  const onCalendar = async () => (await call(sellerX, 'GET', '/api/seller/slots?from=2026-11-08T00:00:00Z&to=2026-11-16T00:00:00Z')).json().filter((x: any) => x.outletId === m).length
+  const inList = async () => (await call(sellerX, 'GET', '/api/seller/slots/list?from=2026-11-08&to=2026-11-16')).json().items.filter((x: any) => x.outletId === m).length
+  expect([await onCalendar(), await inList()]).toEqual([2, 2])
 
   // + Add ad slot: name, ad type, ad length and price, all required
   const slot = (b: object) => call(sellerX, 'POST', `/api/seller/media/${m}/programmes`, b)
@@ -2148,6 +2156,9 @@ test("podcast ad slots and copying a product's details (owner's fixes, 4 Dec)", 
   const mid = (await slot({ name: 'Mid-roll', defaultPrice: AED(4_000), details: { adType: 'Piece to camera', adLength: '60 seconds' } })).json().id
   let s = (await media()).sellable
   expect(s.map((x: any) => x.kind)).toEqual(['programme', 'programme']) // the ad slots take over from the podcast's own item
+  expect(await openOwn()).toBe(0)
+  expect(await onCalendar()).toBe(0) // and they are off the seller's calendar
+  expect(await inList()).toBe(0)
   expect(s.find((x: any) => x.id === mid)).toMatchObject({ name: 'Mid-roll', days: [1, 4], defaultPrice: AED(4_000), details: { adType: 'Piece to camera', adLength: '60 seconds' } })
   // the slots air on the podcast's release days, and follow them when they change
   expect((await call(sellerX, 'PUT', `/api/seller/media/${m}`, { ...pod, details: { ...pod.details, days: [2, 5] } })).statusCode).toBe(200)
