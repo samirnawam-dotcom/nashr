@@ -49,7 +49,7 @@ export function serveWeb(app: FastifyInstance, root: string) {
   // the live sitemap (every outlet) comes from the API, as nginx did
   app.get('/sitemap.xml', async (_req, reply) => {
     const r = await app.inject({ method: 'GET', url: '/api/sitemap.xml' })
-    reply.code(r.statusCode).type(String(r.headers['content-type'] ?? 'application/xml')).send(r.body)
+    return reply.code(r.statusCode).type(String(r.headers['content-type'] ?? 'application/xml')).send(r.body)
   })
 
   app.setNotFoundHandler(async (req, reply) => {
