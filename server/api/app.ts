@@ -1,3 +1,4 @@
+import { BlockList, isIP } from 'node:net'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { athenaRoutes } from './routes-athena.js'
 import { prelaunch, testing } from './launch.js'
@@ -69,10 +70,24 @@ export async function rateLimit(key: string, max: number, now: number) {
   return n <= max
 }
 
+// Who may say which address a request came from (X-Forwarded-For): the web server just in front of the app, and after it only
+// Cloudflare's own addresses. Anything a visitor writes in the header themselves is never taken as their address.
+const CLOUDFLARE = new BlockList()
+for (const c of ['173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20',
+  '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22'])
+  CLOUDFLARE.addSubnet(c.split('/')[0], Number(c.split('/')[1]), 'ipv4')
+for (const c of ['2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32'])
+  CLOUDFLARE.addSubnet(c.split('/')[0], Number(c.split('/')[1]), 'ipv6')
+export function trustedHop(addr: string, hop: number) {
+  if (hop === 0) return true
+  const a = addr.replace(/^::ffff:(?=\d+\.)/, '')
+  return isIP(a) === 4 ? CLOUDFLARE.check(a, 'ipv4') : isIP(a) === 6 ? CLOUDFLARE.check(a, 'ipv6') : false
+}
+
 export function buildApp(deps: { provider: PaymentProvider; clock?: () => Date; storage?: Storage; log?: boolean; stripe?: StripeConfig }) {
   const clock = deps.clock ?? (() => new Date())
   // Bodies are checked strictly: unknown fields are an error, never silently passed to the handler (security review F2).
-  const app = Fastify({ logger: false, trustProxy: process.env.TRUST_PROXY === '1' ? (_addr: string, hop: number) => hop < 1 : false, // one proxy hop only: a client-sent X-Forwarded-For cannot choose req.ip; behind the load balancer: real client IPs for rate limits and logs
+  const app = Fastify({ logger: false, trustProxy: process.env.TRUST_PROXY === '1' ? trustedHop : false, // the web server in front, and Cloudflare: real client IPs for rate limits and logs
     ajv: { customOptions: { removeAdditional: 'all', coerceTypes: false } } })
   // Uploads arrive as raw bytes with their own content type; JSON keeps Fastify's own parser.
   // One JSON line per request for the log pipeline: no query strings, bodies or cookies (they can carry personal data or tokens).
