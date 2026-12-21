@@ -211,7 +211,7 @@ function CompareBar() {
 }
 
 // ---- One outlet: its products grouped by media type ----------------------------------------------------------------------
-type Sell = { id: string; kind: string; name: string; days: number[]; saleType: string; startsAt: string | null; endsAt: string | null; price: number; startingPrice: number
+type Sell = { adLength?: string | null; id: string; kind: string; name: string; days: number[]; saleType: string; startsAt: string | null; endsAt: string | null; price: number; startingPrice: number
   creativeDays: number; openSlots: number; nextAt: string | null; description: string | null }
 type BuyerProduct = Omit<SummaryProduct, 'sellable'> & { id: string; description: string | null; coverUrl: string | null; onSale: number; sellable: Sell[] }
 type Profile = Brand & { description: string | null; website: string | null; recent: { score: number; comment: string; at: string }[]; products: BuyerProduct[] }
@@ -303,7 +303,7 @@ export function OutletPage({ id }: { id: string }) {
                 <button type="button" className="dp-open" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : p.id)}>
                   <img className="dp-cover" src={p.coverUrl ?? art(p.channel, 'card')} alt="" width={96} height={60} loading="lazy" />
                   <span className="dp-what"><b dir="auto">{pname(p)}</b>{p.description && <span className="small muted dp-desc" dir="auto">{p.description}</span>}
-                    <span className="small muted">{mediaName(p)}{p.onSale > 0 ? ` · ${t('{n} on sale', { n: p.onSale })}` : ` · ${t('Nothing on sale now')}`}</span></span></button>
+                    <span className="small muted">{mediaName(p)}{one && (one.adLength || p.details?.adLength) ? ` · ${one.adLength || p.details?.adLength}` : ''}{p.onSale > 0 ? ` · ${t('{n} on sale', { n: p.onSale })}` : ` · ${t('Nothing on sale now')}`}</span></span></button>
                 <span className="dp-price num">{p.defaultPrice != null ? money(p.defaultPrice) : '—'}<small>{t('Starting price')}</small></span>
                 <span className="dp-acts">
                   {one && !guest && <AddToCampaign placementId={one.id} small />}
@@ -311,7 +311,7 @@ export function OutletPage({ id }: { id: string }) {
                   {one && <CompareTick item={cmp(p, one)} />}</span>
               </div>
               {!one && p.sellable.length > 0 && <ul className="dp-items">{p.sellable.map(s => <li key={s.id}>
-                <span><b dir="auto">{s.name}</b><span className="small muted">{[s.days?.length ? daysText(s.days) : '', s.startsAt ? `${s.startsAt}–${s.endsAt ?? ''}` : '', saleLabel(s.saleType), s.openSlots ? t('{n} on sale', { n: s.openSlots }) : ''].filter(Boolean).join(' · ')}</span></span>
+                <span><b dir="auto">{s.name}</b><span className="small muted">{[s.adLength ?? '', s.days?.length ? daysText(s.days) : '', s.startsAt ? `${s.startsAt}–${s.endsAt ?? ''}` : '', saleLabel(s.saleType), s.openSlots ? t('{n} on sale', { n: s.openSlots }) : ''].filter(Boolean).join(' · ')}</span></span>
                 <span className="num">{money(s.price)}</span>
                 <span className="dp-acts">{!guest && <AddToCampaign placementId={s.id} small />}{s.openSlots > 0 && <button type="button" className="btn sm" onClick={() => availability(s.id)}>{t('Check availability')}</button>}<CompareTick item={cmp(p, s)} /></span>
               </li>)}</ul>}

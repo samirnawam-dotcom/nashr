@@ -262,7 +262,7 @@ export function planRoutes(route: RouteFn) {
         sellable: places.filter((p: any) => p.outlet_id === m.id).map((p: any) => ({ id: p.id, kind: p.kind, name: p.name, days: p.days, saleType: p.sale_type,
           startsAt: p.starts_at_local?.slice(0, 5) ?? null, endsAt: p.ends_at_local?.slice(0, 5) ?? null,
           price: Number(p.default_price ?? m.price ?? p.starting_price), startingPrice: Number(p.starting_price), creativeDays: Math.round(p.creative_lead_hours / 24),
-          openSlots: p.open_slots, nextAt: p.next_at, description: p.description })) })) }
+          openSlots: p.open_slots, nextAt: p.next_at, description: p.description, adLength: p.details?.adLength || null })) })) }
   })
 
   // Saved outlets: a star on every outlet card and outlet page (no campaign needed)
