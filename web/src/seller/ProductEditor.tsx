@@ -341,8 +341,8 @@ function AdSlots({ m, prog, setProg, listing, setListing, products, onChanged, a
     {!slots.length && prog !== `new-${m.id}` && <p className="small muted">{t('No ad slots. The podcast is sold as one item at its own price. Add ad slots to sell pre-rolls, mid-rolls and the like separately.')}</p>}
     {prog === `new-${m.id}` && <ProgrammeForm media={m} onCancel={() => setProg(null)} onSaved={() => onChanged(t('Ad slot saved.'))} />}
     {slots.map(s => prog === s.id ? <ProgrammeForm key={s.id} media={m} p={s} onCancel={() => setProg(null)} onSaved={() => onChanged(t('Ad slot saved.'))} />
-      : <div key={s.id} className="ed-prow ad-slot"><span><b dir="auto">{s.name}</b><span className="small muted" dir="auto">{[s.details?.adType ?? s.format, s.details?.adLength].filter(Boolean).join(' · ')}</span></span>
-        <span className="ad-price num">{money(s.defaultPrice ?? s.startingPrice)}</span>
+      : <div key={s.id} className="ed-prow ed-slot"><span><b dir="auto">{s.name}</b><span className="small muted" dir="auto">{[s.details?.adType ?? s.format, s.details?.adLength].filter(Boolean).join(' · ')}</span></span>
+        <span className="ed-slotprice num">{money(s.defaultPrice ?? s.startingPrice)}</span>
         <span className={`pt-pill ${s.openSlots > 0 ? 'good' : 'mute'}`}>{s.openSlots > 0 ? t('{n} on sale', { n: s.openSlots }) : t('Not listed')}</span>
         <button type="button" className="btn" onClick={() => setProg(s.id)}>{t('Edit')}</button>
         <button type="button" className="btn danger" onClick={() => remove(s)}>{t('Delete')}</button>
