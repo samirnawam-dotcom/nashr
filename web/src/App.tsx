@@ -1,7 +1,7 @@
 import { navigate, usePath } from './nav'
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { usePop } from './Pop'
-import { api } from './api'
+import { api, onSessionEnded } from './api'
 import { Login } from './Login'
 import { AcceptInvite, RequestAccess } from './Access'
 import { MyAccountPage, ForgotPassword, ResetPassword } from './Account'
@@ -275,6 +275,11 @@ export function App({ initialMe, initialSoon }: { initialMe?: Me | null; initial
   useEffect(() => { document.querySelector('.side-nav a.active')?.scrollIntoView({ block: 'nearest' }) }, [full]) // the menu shows where you are, even when it scrolls
   const load = () => api<Me>('/me').then(setMe, () => setMe(null))
   useEffect(() => { if (initialMe === undefined) load() }, [])
+  // A signed-in page whose session ended: sign in again, then back to the same page (the background checks stop with the page)
+  const [ended, setEnded] = useState(false)
+  useEffect(() => { if (!me) return
+    onSessionEnded(() => { onSessionEnded(null); rememberPlace(); setEnded(true); setMe(null); resetLive(); navigate('/sign-in', true) })
+    return () => onSessionEnded(null) }, [me])
   // before release, guests see only the Coming soon page (the server says so; it also refuses them any data)
   const [soon, setSoon] = useState<boolean | undefined>(initialSoon)
   useEffect(() => { if (initialSoon === undefined) api<{ prelaunch: boolean }>('/launch').then(r => setSoon(!!r.prelaunch), () => setSoon(false)) }, [])
@@ -295,7 +300,7 @@ export function App({ initialMe, initialSoon }: { initialMe?: Me | null; initial
     const m = await api<Me>('/me').catch(() => null)
     const next = takePlace()
     navigate(next && m && routesFor(m.role).some(([re]) => re.test(next.split('?')[0])) ? next : '/', true)
-    setMe(m); resetLive()
+    setEnded(false); setMe(m); resetLive()
   }
   // the event registration page stands alone (no site header, menu or links), signed in or not
   if (/^\/join(\/|$)/.test(location.pathname)) return <Suspense fallback={null}><JoinPage /></Suspense>
@@ -310,7 +315,7 @@ export function App({ initialMe, initialSoon }: { initialMe?: Me | null; initial
     // before release: the owner's landing page, with a real request for access (signing in opens the whole site)
     if (soon && path !== '/sign-in' && path !== '/forgot' && !LEGAL.some(([re]) => re.test(path))) return <Suspense fallback={null}><PrelaunchPage /></Suspense>
     if (path === '/') return <GuestContext.Provider value={true}><GuestHeader path={path} menu={menu} setMenu={setMenu} /><Landing /><GuestTabs path={path} /></GuestContext.Provider>
-    if (path === '/sign-in') return <Login onIn={signedIn} />
+    if (path === '/sign-in') return <Login onIn={signedIn} note={ended ? "Your session ended. Sign in again and you'll come back to the page you were on." : undefined} />
     if (path === '/request-access') return <RequestAccess />
     if (path === '/forgot') return <ForgotPassword />
     const hit = GUEST.map(([re, page]) => [path.match(re), page] as const).find(([m]) => m)

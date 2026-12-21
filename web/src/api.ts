@@ -3,6 +3,15 @@ import { tm } from './i18n-server'
 /** `message` is shown to the person (in their language); `raw` is the server's English text, for code that checks what went wrong. */
 export class ApiError extends Error { constructor(message: string, public status: number, public raw = message) { super(message) } }
 
+/**
+ * "Please sign in." while the page thinks someone is signed in means their session ended (it expired, they signed out in another
+ * tab, or the account was removed). The app listens for that and sends them to sign in, then back to the same page, instead of
+ * leaving a page that looks signed in while every request and background check fails. Sign-in requests themselves are left alone.
+ */
+let ended: (() => void) | null = null
+export function onSessionEnded(f: (() => void) | null) { ended = f }
+const check401 = (r: Response, path: string) => { if (r.status === 401 && ended && !path.startsWith('/auth/')) ended() }
+
 export async function api<T = any>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const r = await fetch(`/api${path}`, {
     method: init?.method ?? 'GET', credentials: 'same-origin',
@@ -10,6 +19,7 @@ export async function api<T = any>(path: string, init?: { method?: string; body?
     body: init?.body ? JSON.stringify(init.body) : undefined,
   })
   const data = await r.json().catch(() => ({}))
+  check401(r, path)
   if (!r.ok) throw new ApiError(tm(data.error ?? notOurs(r)), r.status, data.error ?? '')
   return data
 }
@@ -35,6 +45,7 @@ export async function upload(file: File): Promise<{ id: string; name: string; si
   const r = await fetch('/api/files', { method: 'POST', credentials: 'same-origin', body: file,
     headers: { 'content-type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name) } })
   const data = await r.json().catch(() => ({}))
+  check401(r, '/files')
   if (!r.ok) throw new ApiError(tm(data.error ?? 'Upload failed.'), r.status, data.error ?? '')
   return data
 }
